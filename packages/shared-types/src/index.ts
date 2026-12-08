@@ -54,6 +54,7 @@ export interface ProductSummary {
   isAvailable: boolean;
   unitLabel: string;
   badge: string | null;
+  imageUrl?: string | null;
 }
 
 export interface ShopSummary {
@@ -97,6 +98,8 @@ export interface OrderSummary {
   id: string;
   orderNumber: string;
   customerId: string;
+  customerName?: string;
+  customerEmail?: string;
   shopId: string;
   shopName?: string;
   shopAddress?: string;
@@ -110,6 +113,18 @@ export interface OrderSummary {
   notes: string | null;
   createdAt: string;
   items: OrderItemSummary[];
+}
+
+export interface MerchantDashboardSummary {
+  totalOrders: number;
+  pendingOrders: number;
+  confirmedOrders: number;
+  preparingOrders: number;
+  readyForPickupOrders: number;
+  completedOrders: number;
+  cancelledOrRejectedOrders: number;
+  todayOrdersCount: number;
+  todaySalesMinor: number;
 }
 
 export interface HealthResponse {

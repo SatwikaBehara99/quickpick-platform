@@ -44,4 +44,9 @@ export class UpdateProductDto {
   @IsOptional()
   @IsString()
   badge?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  imageUrl?: string | null;
 }

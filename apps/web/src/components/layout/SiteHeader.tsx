@@ -23,21 +23,23 @@ export function SiteHeader() {
     <header className="sticky top-0 z-30 border-b border-border bg-surface/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2.5">
+          <Link href="/" className="flex shrink-0 items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-sm font-extrabold text-white shadow-sm">
               QP
             </span>
-            <span className="text-lg font-bold tracking-tight text-fg">Quick Pick</span>
+            <span className="whitespace-nowrap text-lg font-bold tracking-tight text-fg">
+              Quick Pick
+            </span>
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Primary navigation">
+          <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
             {navItems.map((item) => {
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`rounded-xl px-3 py-1.5 text-sm font-medium transition ${
+                  className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-sm font-medium transition ${
                     active
                       ? 'bg-brand-soft text-brand-soft-fg font-semibold'
                       : 'text-fg-secondary hover:bg-surface-muted hover:text-fg'
@@ -105,7 +107,7 @@ export function SiteHeader() {
       </div>
 
       <nav
-        className="flex items-center gap-2 overflow-x-auto border-t border-border px-4 py-2 md:hidden"
+        className="flex items-center gap-2 overflow-x-auto border-t border-border px-4 py-2 lg:hidden"
         aria-label="Mobile navigation"
       >
         {navItems.map((item) => {

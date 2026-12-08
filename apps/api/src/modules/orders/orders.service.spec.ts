@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { OrderStatus, ShopStatus } from '@quickpick/shared-types';
 import { OrdersService } from './orders.service';
 
@@ -8,7 +12,11 @@ describe('OrdersService', () => {
     product: { findMany: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
     order: { findFirst: jest.Mock; findUnique: jest.Mock; create: jest.Mock; update: jest.Mock };
   };
-  let mockPrisma: { $transaction: jest.Mock };
+  let mockPrisma: {
+    $transaction: jest.Mock;
+    shop: { findUnique: jest.Mock };
+    order: { findMany: jest.Mock };
+  };
   let ordersService: OrdersService;
 
   beforeEach(() => {
@@ -28,6 +36,8 @@ describe('OrdersService', () => {
     };
     mockPrisma = {
       $transaction: jest.fn(async (cb: (tx: typeof txMock) => unknown) => cb(txMock)),
+      shop: { findUnique: jest.fn() },
+      order: { findMany: jest.fn() },
     };
     ordersService = new OrdersService(mockPrisma as never);
   });
@@ -122,5 +132,92 @@ describe('OrdersService', () => {
         pickupCode: '999999',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('computes merchant dashboard summary counts and today sales accurately', async () => {
+    const now = new Date();
+    mockPrisma.order.findMany.mockResolvedValue([
+      { status: OrderStatus.PENDING, totalMinor: 20000, createdAt: now },
+      { status: OrderStatus.PREPARING, totalMinor: 15000, createdAt: now },
+      { status: OrderStatus.READY_FOR_PICKUP, totalMinor: 30000, createdAt: now },
+      { status: OrderStatus.PICKED_UP, totalMinor: 40000, createdAt: now },
+      { status: OrderStatus.REJECTED, totalMinor: 50000, createdAt: now },
+    ]);
+
+    const summary = await ordersService.getMerchantSummary('merch-1');
+
+    expect(summary.totalOrders).toBe(5);
+    expect(summary.pendingOrders).toBe(1);
+    expect(summary.preparingOrders).toBe(1);
+    expect(summary.readyForPickupOrders).toBe(1);
+    expect(summary.completedOrders).toBe(1);
+    expect(summary.cancelledOrRejectedOrders).toBe(1);
+    expect(summary.todayOrdersCount).toBe(5);
+    expect(summary.todaySalesMinor).toBe(20000 + 15000 + 30000 + 40000);
+  });
+
+  it('rejects verifyPickupByCode if matching order is not READY_FOR_PICKUP', async () => {
+    mockPrisma.order.findMany.mockResolvedValue([
+      {
+        id: 'ord-2',
+        orderNumber: 'QP-20261208-1111',
+        status: OrderStatus.PREPARING,
+        pickupCode: '654321',
+      },
+    ]);
+
+    await expect(
+      ordersService.verifyPickupByCode('merch-1', { pickupCode: '654321' }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects repeated verifyPickupByCode on an already PICKED_UP order', async () => {
+    mockPrisma.order.findMany.mockResolvedValue([
+      {
+        id: 'ord-3',
+        orderNumber: 'QP-20261208-2222',
+        status: OrderStatus.PICKED_UP,
+        pickupCode: '654321',
+      },
+    ]);
+
+    await expect(
+      ordersService.verifyPickupByCode('merch-1', { pickupCode: '654321' }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('denies cross-merchant shopId access on merchant orders, summary, and pickup verify', async () => {
+    mockPrisma.shop.findUnique.mockResolvedValue({ ownerId: 'merch-other' });
+
+    await expect(
+      ordersService.listMerchantOrders('merch-1', undefined, 'shop-other'),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      ordersService.getMerchantSummary('merch-1', 'shop-other'),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      ordersService.verifyPickupByCode('merch-1', {
+        pickupCode: '123456',
+        shopId: 'shop-other',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('denies cross-merchant order status updates', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      id: 'ord-4',
+      status: OrderStatus.PENDING,
+      pickupCode: '123456',
+      shop: { ownerId: 'merch-other', name: 'Other', address: 'Rd', pickupInstructions: 'Counter' },
+      items: [],
+    });
+
+    await expect(
+      ordersService.updateOrderStatus('ord-4', 'merch-1', {
+        status: OrderStatus.CONFIRMED,
+      }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

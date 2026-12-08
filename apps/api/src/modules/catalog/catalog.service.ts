@@ -115,7 +115,8 @@ export class CatalogService {
         stockCount: dto.stockCount,
         isAvailable: dto.isAvailable ?? dto.stockCount > 0,
         unitLabel: dto.unitLabel?.trim() ?? '1 unit',
-        badge: dto.badge?.trim() ?? null,
+        badge: dto.badge?.trim() || null,
+        imageUrl: dto.imageUrl?.trim() || null,
       },
     });
 
@@ -148,7 +149,8 @@ export class CatalogService {
         stockCount: dto.stockCount,
         isAvailable: dto.isAvailable,
         unitLabel: dto.unitLabel?.trim(),
-        badge: dto.badge === undefined ? undefined : dto.badge?.trim() ?? null,
+        badge: dto.badge === undefined ? undefined : dto.badge?.trim() || null,
+        imageUrl: dto.imageUrl === undefined ? undefined : dto.imageUrl?.trim() || null,
       },
     });
 
@@ -167,6 +169,7 @@ export class CatalogService {
     isAvailable: boolean;
     unitLabel: string;
     badge: string | null;
+    imageUrl: string | null;
   }): ProductSummary {
     return {
       id: product.id,
@@ -180,6 +183,7 @@ export class CatalogService {
       isAvailable: product.isAvailable,
       unitLabel: product.unitLabel,
       badge: product.badge,
+      imageUrl: product.imageUrl,
     };
   }
 }

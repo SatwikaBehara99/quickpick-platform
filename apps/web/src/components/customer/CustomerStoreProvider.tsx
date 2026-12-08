@@ -22,6 +22,7 @@ import {
   fetchMe,
   loginUser,
   registerCustomer,
+  registerMerchant,
 } from '@/lib/api';
 import { CartItem, PickupSlot } from '@/types/customer';
 
@@ -58,6 +59,7 @@ interface CustomerStoreContextValue {
   closeAuthModal: () => void;
   signIn: (email: string, password: string) => Promise<void>;
   registerAccount: (fullName: string, email: string, password: string) => Promise<void>;
+  registerMerchantAccount: (fullName: string, email: string, password: string) => Promise<void>;
   signOut: () => void;
   cartItems: CartItem[];
   cartCount: number;
@@ -270,6 +272,17 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     [],
   );
 
+  const registerMerchantAccount = useCallback(
+    async (fullName: string, email: string, password: string) => {
+      const res = await registerMerchant({ fullName, email, password });
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken);
+      setAuthToken(res.accessToken);
+      setAuthUser(res.user);
+      setIsAuthModalOpen(false);
+    },
+    [],
+  );
+
   const signOut = useCallback(() => {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -414,6 +427,7 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     closeAuthModal: () => setIsAuthModalOpen(false),
     signIn,
     registerAccount,
+    registerMerchantAccount,
     signOut,
     cartItems,
     cartCount,

@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  MerchantDashboardSummary,
   OrderStatus,
   OrderSummary,
   ShopStatus,
@@ -17,6 +18,7 @@ import { AuthenticatedUser } from '../../common/decorators/current-user.decorato
 import { PrismaService } from '../../database/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
+import { VerifyPickupDto } from './dto/verify-pickup.dto';
 
 @Injectable()
 export class OrdersService {
@@ -168,6 +170,10 @@ export class OrdersService {
     status?: OrderStatus,
     shopId?: string,
   ): Promise<OrderSummary[]> {
+    if (shopId) {
+      await this.assertMerchantOwnsShop(merchantId, shopId);
+    }
+
     const where: Record<string, unknown> = {
       shop: { ownerId: merchantId },
     };
@@ -181,6 +187,12 @@ export class OrdersService {
     const orders = await this.prisma.order.findMany({
       where,
       include: {
+        customer: {
+          select: {
+            fullName: true,
+            email: true,
+          },
+        },
         shop: {
           select: {
             name: true,
@@ -196,6 +208,135 @@ export class OrdersService {
     return orders.map((o) => this.toOrderSummary(o));
   }
 
+  async getMerchantSummary(
+    merchantId: string,
+    shopId?: string,
+  ): Promise<MerchantDashboardSummary> {
+    if (shopId) {
+      await this.assertMerchantOwnsShop(merchantId, shopId);
+    }
+
+    const where: Record<string, unknown> = {
+      shop: { ownerId: merchantId },
+    };
+    if (shopId) {
+      where.shopId = shopId;
+    }
+
+    const orders = await this.prisma.order.findMany({
+      where,
+      select: {
+        status: true,
+        totalMinor: true,
+        createdAt: true,
+      },
+    });
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    let pendingOrders = 0;
+    let confirmedOrders = 0;
+    let preparingOrders = 0;
+    let readyForPickupOrders = 0;
+    let completedOrders = 0;
+    let cancelledOrRejectedOrders = 0;
+    let todayOrdersCount = 0;
+    let todaySalesMinor = 0;
+
+    for (const order of orders) {
+      switch (order.status) {
+        case OrderStatus.PENDING:
+          pendingOrders++;
+          break;
+        case OrderStatus.CONFIRMED:
+          confirmedOrders++;
+          break;
+        case OrderStatus.PREPARING:
+          preparingOrders++;
+          break;
+        case OrderStatus.READY_FOR_PICKUP:
+          readyForPickupOrders++;
+          break;
+        case OrderStatus.PICKED_UP:
+          completedOrders++;
+          break;
+        case OrderStatus.CANCELLED:
+        case OrderStatus.REJECTED:
+          cancelledOrRejectedOrders++;
+          break;
+      }
+
+      if (order.createdAt >= startOfToday) {
+        todayOrdersCount++;
+        if (
+          order.status !== OrderStatus.CANCELLED &&
+          order.status !== OrderStatus.REJECTED
+        ) {
+          todaySalesMinor += order.totalMinor;
+        }
+      }
+    }
+
+    return {
+      totalOrders: orders.length,
+      pendingOrders,
+      confirmedOrders,
+      preparingOrders,
+      readyForPickupOrders,
+      completedOrders,
+      cancelledOrRejectedOrders,
+      todayOrdersCount,
+      todaySalesMinor,
+    };
+  }
+
+  async verifyPickupByCode(
+    merchantId: string,
+    dto: VerifyPickupDto,
+  ): Promise<OrderSummary> {
+    if (dto.shopId) {
+      await this.assertMerchantOwnsShop(merchantId, dto.shopId);
+    }
+
+    const code = dto.pickupCode.trim();
+    const where: Record<string, unknown> = {
+      pickupCode: code,
+      shop: { ownerId: merchantId },
+    };
+    if (dto.shopId) {
+      where.shopId = dto.shopId;
+    }
+
+    const matchingOrders = await this.prisma.order.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    });
+
+    if (matchingOrders.length === 0) {
+      throw new NotFoundException(
+        'No order found matching this 6-digit pickup verification code.',
+      );
+    }
+
+    const readyOrder = matchingOrders.find(
+      (o) => o.status === OrderStatus.READY_FOR_PICKUP,
+    );
+
+    if (!readyOrder) {
+      const latest = matchingOrders[0];
+      throw new BadRequestException(
+        `Order ${latest.orderNumber} is currently ${latest.status}. Only READY_FOR_PICKUP orders can be completed.`,
+      );
+    }
+
+    return this.updateOrderStatus(readyOrder.id, merchantId, {
+      status: OrderStatus.PICKED_UP,
+      pickupCode: code,
+    });
+  }
+
   async getOrderById(
     orderId: string,
     user: AuthenticatedUser,
@@ -203,6 +344,12 @@ export class OrdersService {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {
+        customer: {
+          select: {
+            fullName: true,
+            email: true,
+          },
+        },
         shop: {
           select: {
             ownerId: true,
@@ -291,6 +438,12 @@ export class OrdersService {
         where: { id: orderId },
         data: { status: dto.status },
         include: {
+          customer: {
+            select: {
+              fullName: true,
+              email: true,
+            },
+          },
           shop: {
             select: {
               name: true,
@@ -304,6 +457,22 @@ export class OrdersService {
     });
 
     return this.toOrderSummary(updated);
+  }
+
+  private async assertMerchantOwnsShop(
+    merchantId: string,
+    shopId: string,
+  ): Promise<void> {
+    const shop = await this.prisma.shop.findUnique({
+      where: { id: shopId },
+      select: { ownerId: true },
+    });
+    if (!shop) {
+      throw new NotFoundException('Shop not found.');
+    }
+    if (shop.ownerId !== merchantId) {
+      throw new ForbiddenException('You do not own this shop.');
+    }
   }
 
   private async generateUniquePickupCode(
@@ -365,6 +534,10 @@ export class OrdersService {
     totalMinor: number;
     notes: string | null;
     createdAt: Date;
+    customer?: {
+      fullName: string;
+      email: string;
+    };
     shop?: {
       name: string;
       address: string;
@@ -383,6 +556,8 @@ export class OrdersService {
       id: order.id,
       orderNumber: order.orderNumber,
       customerId: order.customerId,
+      customerName: order.customer?.fullName,
+      customerEmail: order.customer?.email,
       shopId: order.shopId,
       shopName: order.shop?.name,
       shopAddress: order.shop?.address,

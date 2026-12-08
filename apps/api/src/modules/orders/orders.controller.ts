@@ -25,6 +25,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
+import { VerifyPickupDto } from './dto/verify-pickup.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders')
@@ -51,6 +52,27 @@ export class OrdersController {
   @ApiOperation({ summary: 'List pre-orders placed by the authenticated customer' })
   listMyOrders(@CurrentUser() user: AuthenticatedUser) {
     return this.ordersService.listCustomerOrders(user.userId);
+  }
+
+  @Get('merchant/summary')
+  @Roles(UserRole.MERCHANT)
+  @ApiOperation({ summary: 'Get order and sales summary metrics for merchant-owned shops' })
+  @ApiQuery({ name: 'shopId', required: false, type: String })
+  getMerchantSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('shopId') shopId?: string,
+  ) {
+    return this.ordersService.getMerchantSummary(user.userId, shopId);
+  }
+
+  @Post('merchant/verify-pickup')
+  @Roles(UserRole.MERCHANT)
+  @ApiOperation({ summary: 'Verify a 6-digit pickup code and complete a READY_FOR_PICKUP order' })
+  verifyPickup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: VerifyPickupDto,
+  ) {
+    return this.ordersService.verifyPickupByCode(user.userId, dto);
   }
 
   @Get('merchant')
