@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Quick Pick",
+    "slug": "quickpick-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "quickpick",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0F172A"
+      }
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

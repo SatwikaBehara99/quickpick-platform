@@ -1,0 +1,24 @@
+{
+  "name": "quickpick-platform",
+  "private": true,
+  "version": "0.1.0",
+  "description": "QuickPick - AI-powered local business pre-order and pickup platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/api run start:dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:mobile": "npm --workspace=apps/mobile run start",
+    "build:packages": "npm --workspace=packages/shared-types run build && npm --workspace=packages/validation run build",
+    "build:api": "npm --workspace=apps/api run build",
+    "build:web": "npm --workspace=apps/web run build",
+    "typecheck": "npm --workspaces --if-present run typecheck",
+    "prisma:generate": "npm --workspace=apps/api run prisma:generate"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
