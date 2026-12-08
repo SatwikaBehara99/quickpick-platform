@@ -1,4 +1,6 @@
-# Quick Pick
+# Quick Pick (`quickpick-platform`)
+
+**QuickPick — AI-powered local business pre-order and pickup platform**
 
 **Quick Pick** is a local-shop pre-order and pickup platform designed for neighborhood commerce. Customers discover nearby shops via device geolocation, browse live item availability, place pre-orders for pickup, and collect packed orders using a verifiable pickup code. Merchants manage inventory and order handoffs across web and mobile, while administrators oversee shop verification and platform operations.
 
