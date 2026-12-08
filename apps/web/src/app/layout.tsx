@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import React from 'react';
+import { AuthModal } from '@/components/customer/AuthModal';
 import { CartDrawer } from '@/components/customer/CartDrawer';
 import { CustomerStoreProvider } from '@/components/customer/CustomerStoreProvider';
 import { SiteFooter } from '@/components/layout/SiteFooter';
@@ -23,6 +24,7 @@ export default function RootLayout({
         <CustomerStoreProvider>
           <SiteHeader />
           <CartDrawer />
+          <AuthModal />
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
           <SiteFooter />
         </CustomerStoreProvider>

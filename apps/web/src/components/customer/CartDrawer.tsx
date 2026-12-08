@@ -1,7 +1,8 @@
 'use client';
 
+import { UserRole } from '@quickpick/shared-types';
 import { useRouter } from 'next/navigation';
-import React from 'react';
+import React, { useState } from 'react';
 import { formatPriceMinor, PICKUP_SLOTS } from '@/data/demo-customer-data';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { ClockIcon, CloseIcon, ShoppingBagIcon } from '@/components/ui/Icons';
@@ -9,8 +10,9 @@ import { ClockIcon, CloseIcon, ShoppingBagIcon } from '@/components/ui/Icons';
 export function CartDrawer() {
   const router = useRouter();
   const {
+    authUser,
+    openAuthModal,
     cartItems,
-    cartShop,
     cartSubtotalMinor,
     isCartOpen,
     closeCart,
@@ -23,13 +25,36 @@ export function CartDrawer() {
     setSelectedPickupSlot,
     pickupNotes,
     setPickupNotes,
-    createDemoOrderPreview,
+    submitPreOrder,
   } = useCustomerStore();
 
-  const handleConfirmPreview = () => {
-    const created = createDemoOrderPreview();
-    if (created) {
-      router.push('/customer/orders/confirmation');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const activeShopName = cartItems[0]?.shopName ?? null;
+  const activeShopNeighborhood = cartItems[0]?.shopNeighborhood ?? '';
+
+  const handlePlaceOrder = async () => {
+    setSubmitError(null);
+    if (!authUser) {
+      openAuthModal();
+      return;
+    }
+    if (authUser.role !== UserRole.CUSTOMER) {
+      setSubmitError('Please sign in with a Customer account to place pre-orders.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const order = await submitPreOrder();
+      router.push(`/customer/orders/confirmation?orderId=${encodeURIComponent(order.id)}`);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Unable to place pre-order. Please try again.',
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -74,7 +99,7 @@ export function CartDrawer() {
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Pickup Cart</h2>
                   <p className="text-xs text-slate-500">
-                    {cartShop ? cartShop.name : 'No shop selected yet'}
+                    {activeShopName ?? 'No shop selected yet'}
                   </p>
                 </div>
               </div>
@@ -103,9 +128,9 @@ export function CartDrawer() {
                 </div>
               ) : (
                 <>
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-                    <strong>Demo Preview Only:</strong> No real payment or backend order is
-                    processed yet.
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+                    <strong>Pay at Pickup Counter:</strong> Totals are verified by the backend and
+                    stock is reserved immediately upon placing your pre-order.
                   </div>
 
                   <div className="space-y-3">
@@ -132,7 +157,8 @@ export function CartDrawer() {
                             {item.product.name}
                           </div>
                           <div className="text-xs text-slate-500">
-                            {formatPriceMinor(item.product.priceMinor)} · {item.product.unitLabel}
+                            {formatPriceMinor(item.product.priceMinor, item.product.currency)} ·{' '}
+                            {item.product.unitLabel}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -218,20 +244,32 @@ export function CartDrawer() {
             {cartItems.length > 0 && (
               <div className="border-t border-slate-200 bg-slate-50 px-6 py-4">
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-slate-600">Estimated Pickup Total</span>
+                  <span className="text-slate-600">Pickup Total</span>
                   <span className="text-lg font-bold text-slate-900">
                     {formatPriceMinor(cartSubtotalMinor)}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Zero delivery fees · Collect at {cartShop?.neighborhood}
+                  Zero delivery fees · Collect at {activeShopNeighborhood}
                 </p>
+
+                {submitError && (
+                  <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                    {submitError}
+                  </div>
+                )}
+
                 <button
                   type="button"
-                  onClick={handleConfirmPreview}
-                  className="mt-4 w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+                  disabled={submitting}
+                  onClick={handlePlaceOrder}
+                  className="mt-4 w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
                 >
-                  Preview Order Confirmation
+                  {submitting
+                    ? 'Submitting pre-order...'
+                    : authUser
+                      ? 'Confirm Pre-Order & Get Pickup Code'
+                      : 'Sign In to Place Pre-Order'}
                 </button>
               </div>
             )}

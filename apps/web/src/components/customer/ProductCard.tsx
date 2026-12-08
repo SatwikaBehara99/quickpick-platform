@@ -1,13 +1,13 @@
 'use client';
 
+import { ProductSummary, ShopSummary } from '@quickpick/shared-types';
 import React from 'react';
 import { formatPriceMinor } from '@/data/demo-customer-data';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
-import { DemoProduct, DemoShop } from '@/types/customer';
 
 interface ProductCardProps {
-  product: DemoProduct;
-  shop: DemoShop;
+  product: ProductSummary;
+  shop: ShopSummary;
 }
 
 export function ProductCard({ product, shop }: ProductCardProps) {
@@ -45,7 +45,9 @@ export function ProductCard({ product, shop }: ProductCardProps) {
         </div>
 
         <h3 className="mt-3 text-base font-bold text-slate-900">{product.name}</h3>
-        <p className="mt-1 text-sm leading-relaxed text-slate-600">{product.description}</p>
+        {product.description && (
+          <p className="mt-1 text-sm leading-relaxed text-slate-600">{product.description}</p>
+        )}
       </div>
 
       <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">

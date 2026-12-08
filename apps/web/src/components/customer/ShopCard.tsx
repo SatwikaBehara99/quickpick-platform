@@ -1,25 +1,28 @@
+import { ShopSummary } from '@quickpick/shared-types';
 import Link from 'next/link';
 import React from 'react';
 import { formatPriceMinor } from '@/data/demo-customer-data';
-import { DemoShop } from '@/types/customer';
 import { ArrowRightIcon, ClockIcon, MapPinIcon, StarIcon } from '@/components/ui/Icons';
 
 interface ShopCardProps {
-  shop: DemoShop;
-  distanceKm: number;
+  shop: ShopSummary;
   highlightedProductNames?: string[];
 }
 
 export function ShopCard({
   shop,
-  distanceKm,
   highlightedProductNames = [],
 }: ShopCardProps) {
-  const availableCount = shop.products.filter((p) => p.isAvailable && p.stockCount > 0).length;
-  const startingPrice = shop.products.reduce(
-    (min, p) => (p.priceMinor < min ? p.priceMinor : min),
-    shop.products[0]?.priceMinor ?? 0,
-  );
+  const products = shop.products ?? [];
+  const availableCount =
+    shop.availableProductCount ??
+    products.filter((p) => p.isAvailable && p.stockCount > 0).length;
+  const startingPrice =
+    shop.startingPriceMinor ??
+    products.reduce(
+      (min, p) => (p.priceMinor < min ? p.priceMinor : min),
+      products[0]?.priceMinor ?? 0,
+    );
 
   return (
     <Link
@@ -65,7 +68,8 @@ export function ShopCard({
             </span>
             <span className="inline-flex items-center gap-1">
               <MapPinIcon className="h-3.5 w-3.5 text-emerald-700" />
-              {distanceKm} km · {shop.neighborhood}
+              {shop.distanceKm !== undefined ? `${shop.distanceKm} km · ` : ''}
+              {shop.neighborhood}
             </span>
             <span className="inline-flex items-center gap-1">
               <ClockIcon className="h-3.5 w-3.5 text-slate-500" />
@@ -89,8 +93,13 @@ export function ShopCard({
 
         <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs">
           <span className="text-slate-500">
-            {availableCount} items ready · from{' '}
-            <strong className="text-slate-900">{formatPriceMinor(startingPrice)}</strong>
+            {availableCount} items ready
+            {startingPrice > 0 ? (
+              <>
+                {' '}
+                · from <strong className="text-slate-900">{formatPriceMinor(startingPrice)}</strong>
+              </>
+            ) : null}
           </span>
           <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 transition group-hover:translate-x-0.5">
             Browse menu

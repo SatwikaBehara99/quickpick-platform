@@ -1,11 +1,11 @@
 'use client';
 
+import { ShopSummary } from '@quickpick/shared-types';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { CityAndLocationBar } from '@/components/customer/CityAndLocationBar';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
-import { DemoBanner } from '@/components/customer/DemoBanner';
 import { ShopCard } from '@/components/customer/ShopCard';
 import {
   ArrowRightIcon,
@@ -14,22 +14,19 @@ import {
   SearchIcon,
   SparklesIcon,
 } from '@/components/ui/Icons';
-import {
-  calculateDistanceKm,
-  DEMO_SHOPS,
-  SHOP_CATEGORIES,
-} from '@/data/demo-customer-data';
+import { SHOP_CATEGORIES } from '@/data/demo-customer-data';
+import { fetchShops } from '@/lib/api';
 
 const HOW_IT_WORKS = [
   {
     step: '01',
     title: 'Discover nearby shops',
-    body: 'Pick your city or share device location to see trusted neighborhood bakeries, cafes, grocers, and pharmacies around you.',
+    body: 'Pick your city or share device location to see approved neighborhood bakeries, cafes, grocers, and pharmacies around you.',
   },
   {
     step: '02',
     title: 'Pre-order & choose a slot',
-    body: 'Check item availability before heading out, reserve your basket, and select an express or scheduled pickup window.',
+    body: 'Check live stock before heading out, reserve your basket, and select an express or scheduled pickup window.',
   },
   {
     step: '03',
@@ -42,23 +39,52 @@ export default function LandingPage() {
   const router = useRouter();
   const { selectedCity, activeCoordinates } = useCustomerStore();
   const [heroQuery, setHeroQuery] = useState('');
+  const [shops, setShops] = useState<ShopSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const featuredShops = useMemo(() => {
-    const cityShops = DEMO_SHOPS.filter((s) => s.cityId === selectedCity.id);
-    const list = cityShops.length > 0 ? cityShops : DEMO_SHOPS.slice(0, 3);
-    return list
-      .map((shop) => ({
-        shop,
-        distanceKm: calculateDistanceKm(
-          activeCoordinates.latitude,
-          activeCoordinates.longitude,
-          shop.latitude,
-          shop.longitude,
-        ),
-      }))
-      .sort((a, b) => a.distanceKm - b.distanceKm)
-      .slice(0, 3);
-  }, [activeCoordinates.latitude, activeCoordinates.longitude, selectedCity.id]);
+  const loadFeaturedShops = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const list = await fetchShops(
+          {
+            cityId: selectedCity?.id,
+            lat: activeCoordinates?.latitude,
+            lng: activeCoordinates?.longitude,
+            sort: 'distance',
+          },
+          signal,
+        );
+        if (list.length > 0) {
+          setShops(list.slice(0, 3));
+        } else {
+          const all = await fetchShops(
+            {
+              lat: activeCoordinates?.latitude,
+              lng: activeCoordinates?.longitude,
+              sort: 'distance',
+            },
+            signal,
+          );
+          setShops(all.slice(0, 3));
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Unable to load nearby shops.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [activeCoordinates?.latitude, activeCoordinates?.longitude, selectedCity?.id],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadFeaturedShops(controller.signal);
+    return () => controller.abort();
+  }, [loadFeaturedShops]);
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,13 +98,11 @@ export default function LandingPage() {
 
   return (
     <div className="space-y-12">
-      <DemoBanner />
-
       <section className="relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 p-7 text-white shadow-xl sm:p-12">
         <div className="max-w-3xl space-y-6">
           <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3.5 py-1 text-xs font-semibold text-emerald-200">
             <SparklesIcon className="h-3.5 w-3.5" />
-            Neighborhood Pre-Order & Express Pickup
+            Live Local Storefronts · Express Pickup
           </div>
 
           <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
@@ -88,8 +112,8 @@ export default function LandingPage() {
 
           <p className="max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
             Discover nearby bakeries, coffee bars, farm pantries, and pharmacies in{' '}
-            <strong className="text-white">{selectedCity.name}</strong>. Reserve in-stock items
-            ahead of time and walk out with your packed order—zero delivery fees.
+            <strong className="text-white">{selectedCity?.name ?? 'your city'}</strong>. Reserve
+            in-stock items ahead of time and walk out with your packed order—zero delivery fees.
           </p>
 
           <form onSubmit={handleHeroSearch} className="flex flex-col gap-3 pt-2 sm:flex-row">
@@ -160,10 +184,11 @@ export default function LandingPage() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="text-xl font-bold tracking-tight text-slate-900">
-              Featured Nearby (Demo Preview)
+              Featured Nearby Shops
             </h2>
             <p className="text-sm text-slate-600">
-              Sample local storefronts sorted by distance from your selected city or device location.
+              Live storefronts from PostgreSQL sorted by distance from your city or device
+              location.
             </p>
           </div>
           <Link
@@ -175,11 +200,37 @@ export default function LandingPage() {
           </Link>
         </div>
 
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {featuredShops.map(({ shop, distanceKm }) => (
-            <ShopCard key={shop.id} shop={shop} distanceKm={distanceKm} />
-          ))}
-        </div>
+        {loading ? (
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+              />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800 sm:flex-row sm:items-center">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void loadFeaturedShops()}
+              className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800"
+            >
+              Retry
+            </button>
+          </div>
+        ) : shops.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600">
+            No approved shops are available yet.
+          </div>
+        ) : (
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {shops.map((shop) => (
+              <ShopCard key={shop.id} shop={shop} />
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="space-y-5">

@@ -1,12 +1,15 @@
 'use client';
 
 import React from 'react';
-import { DEMO_CITIES } from '@/data/demo-customer-data';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { CrosshairIcon, MapPinIcon } from '@/components/ui/Icons';
 
 export function CityAndLocationBar() {
   const {
+    cities,
+    citiesLoading,
+    citiesError,
+    reloadCities,
     selectedCity,
     setSelectedCityById,
     geoState,
@@ -24,32 +27,49 @@ export function CityAndLocationBar() {
           <span>Pickup City</span>
         </div>
 
-        <label htmlFor="city-select" className="sr-only">
-          Select pickup city
-        </label>
-        <select
-          id="city-select"
-          value={selectedCity.id}
-          onChange={(e) => setSelectedCityById(e.target.value)}
-          className="rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm font-semibold text-slate-900 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/20"
-        >
-          {DEMO_CITIES.map((city) => (
-            <option key={city.id} value={city.id}>
-              {city.name}, {city.state}
-            </option>
-          ))}
-        </select>
-
-        <div className="hidden flex-wrap items-center gap-1.5 lg:flex">
-          {selectedCity.neighborhoods.map((hood) => (
-            <span
-              key={hood}
-              className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600"
+        {citiesLoading ? (
+          <div className="h-9 w-44 animate-pulse rounded-xl bg-slate-100" />
+        ) : citiesError ? (
+          <div className="flex items-center gap-2 text-xs text-rose-700">
+            <span>{citiesError}</span>
+            <button
+              type="button"
+              onClick={reloadCities}
+              className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold hover:bg-rose-100"
             >
-              {hood}
-            </span>
-          ))}
-        </div>
+              Retry
+            </button>
+          </div>
+        ) : (
+          <>
+            <label htmlFor="city-select" className="sr-only">
+              Select pickup city
+            </label>
+            <select
+              id="city-select"
+              value={selectedCity?.id ?? ''}
+              onChange={(e) => setSelectedCityById(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm font-semibold text-slate-900 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/20"
+            >
+              {cities.map((city) => (
+                <option key={city.id} value={city.id}>
+                  {city.name}, {city.state}
+                </option>
+              ))}
+            </select>
+
+            <div className="hidden flex-wrap items-center gap-1.5 lg:flex">
+              {(selectedCity?.neighborhoods ?? []).map((hood) => (
+                <span
+                  key={hood}
+                  className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600"
+                >
+                  {hood}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="flex flex-col items-start gap-2 sm:items-end">
@@ -66,9 +86,7 @@ export function CityAndLocationBar() {
               ? 'Update device location'
               : 'Use my current location'}
         </button>
-        {geoMessage && (
-          <p className="text-xs text-slate-500">{geoMessage}</p>
-        )}
+        {geoMessage && <p className="text-xs text-slate-500">{geoMessage}</p>}
       </div>
     </div>
   );

@@ -1,10 +1,10 @@
 'use client';
 
+import { ProductSummary, ShopSummary } from '@quickpick/shared-types';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
-import { DemoBanner } from '@/components/customer/DemoBanner';
 import { ProductCard } from '@/components/customer/ProductCard';
 import {
   ClockIcon,
@@ -13,71 +13,134 @@ import {
   ShoppingBagIcon,
   StarIcon,
 } from '@/components/ui/Icons';
-import {
-  calculateDistanceKm,
-  DEMO_SHOPS,
-  formatPriceMinor,
-} from '@/data/demo-customer-data';
+import { formatPriceMinor } from '@/data/demo-customer-data';
+import { fetchShopById, fetchShopProducts } from '@/lib/api';
 
 export default function ShopDetailPage() {
   const params = useParams<{ id: string }>();
   const { activeCoordinates, cartItems, cartCount, cartSubtotalMinor, openCart } =
     useCustomerStore();
 
-  const shop = useMemo(
-    () => DEMO_SHOPS.find((s) => s.id === params.id) ?? null,
-    [params.id],
-  );
+  const [shop, setShop] = useState<ShopSummary | null>(null);
+  const [products, setProducts] = useState<ProductSummary[]>([]);
+  const [loadingShop, setLoadingShop] = useState(true);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [selectedProductCategory, setSelectedProductCategory] = useState<string>('All');
   const [itemQuery, setItemQuery] = useState('');
   const [inStockOnly, setInStockOnly] = useState(false);
 
-  if (!shop) {
+  const loadShop = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoadingShop(true);
+      setError(null);
+      try {
+        const fetched = await fetchShopById(
+          params.id,
+          activeCoordinates?.latitude,
+          activeCoordinates?.longitude,
+          signal,
+        );
+        setShop(fetched);
+        setProducts(fetched.products ?? []);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Unable to load shop details.');
+      } finally {
+        setLoadingShop(false);
+      }
+    },
+    [activeCoordinates?.latitude, activeCoordinates?.longitude, params.id],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadShop(controller.signal);
+    return () => controller.abort();
+  }, [loadShop]);
+
+  useEffect(() => {
+    if (!shop) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoadingProducts(true);
+      try {
+        const filtered = await fetchShopProducts(
+          shop.id,
+          {
+            category: selectedProductCategory,
+            search: itemQuery,
+            inStockOnly,
+          },
+          controller.signal,
+        );
+        setProducts(filtered);
+      } catch (err) {
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          setError(err instanceof Error ? err.message : 'Unable to filter products.');
+        }
+      } finally {
+        setLoadingProducts(false);
+      }
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [inStockOnly, itemQuery, selectedProductCategory, shop]);
+
+  const productCategories = useMemo(() => {
+    const base = shop?.products ?? products;
+    return ['All', ...Array.from(new Set(base.map((p) => p.category)))];
+  }, [products, shop?.products]);
+
+  if (loadingShop) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-        <h1 className="text-xl font-bold text-slate-900">Shop not found</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          This demo storefront ID could not be located.
-        </p>
-        <Link
-          href="/customer"
-          className="mt-5 inline-block rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-        >
-          Back to nearby shops
-        </Link>
+      <div className="space-y-6">
+        <div className="h-52 animate-pulse rounded-3xl border border-slate-200 bg-white" />
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="h-56 animate-pulse rounded-2xl border border-slate-200 bg-white"
+            />
+          ))}
+        </div>
       </div>
     );
   }
 
-  const distanceKm = calculateDistanceKm(
-    activeCoordinates.latitude,
-    activeCoordinates.longitude,
-    shop.latitude,
-    shop.longitude,
-  );
+  if (error || !shop) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
+        <h1 className="text-xl font-bold text-slate-900">
+          {error ? 'Unable to load shop' : 'Shop not found'}
+        </h1>
+        <p className="mt-2 text-sm text-slate-600">
+          {error ?? 'This storefront could not be located.'}
+        </p>
+        <div className="mt-5 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => void loadShop()}
+            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Retry
+          </button>
+          <Link
+            href="/customer"
+            className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+          >
+            Back to nearby shops
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
-  const productCategories = ['All', ...Array.from(new Set(shop.products.map((p) => p.category)))];
-
-  const filteredProducts = shop.products.filter((product) => {
-    if (selectedProductCategory !== 'All' && product.category !== selectedProductCategory) {
-      return false;
-    }
-    if (inStockOnly && (!product.isAvailable || product.stockCount <= 0)) {
-      return false;
-    }
-    if (itemQuery.trim()) {
-      const q = itemQuery.trim().toLowerCase();
-      return (
-        product.name.toLowerCase().includes(q) ||
-        product.description.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
-  const currentShopCartCount =
-    cartItems[0]?.shopId === shop.id ? cartCount : 0;
+  const currentShopCartCount = cartItems[0]?.shopId === shop.id ? cartCount : 0;
 
   return (
     <div className="space-y-8 pb-20">
@@ -89,11 +152,6 @@ export default function ShopDetailPage() {
           ← Back to nearby shops
         </Link>
       </div>
-
-      <DemoBanner
-        title="Shop Catalog Preview"
-        message="Inventory counts and prices are sample demo records until connected to PostgreSQL."
-      />
 
       <section
         className={`rounded-3xl border border-slate-200 bg-gradient-to-br ${shop.accentGradient} p-6 shadow-sm sm:p-8`}
@@ -118,9 +176,11 @@ export default function ShopDetailPage() {
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
               {shop.name}
             </h1>
-            <p className="text-sm leading-relaxed text-slate-700 sm:text-base">
-              {shop.description}
-            </p>
+            {shop.description && (
+              <p className="text-sm leading-relaxed text-slate-700 sm:text-base">
+                {shop.description}
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs font-medium text-slate-700">
               <span className="inline-flex items-center gap-1 text-amber-700">
@@ -130,7 +190,8 @@ export default function ShopDetailPage() {
               </span>
               <span className="inline-flex items-center gap-1">
                 <MapPinIcon className="h-4 w-4 text-emerald-700" />
-                {distanceKm} km away · {shop.address}
+                {shop.distanceKm !== undefined ? `${shop.distanceKm} km away · ` : ''}
+                {shop.address}
               </span>
               <span className="inline-flex items-center gap-1">
                 <ClockIcon className="h-4 w-4 text-slate-600" />
@@ -190,11 +251,29 @@ export default function ShopDetailPage() {
         </div>
       </section>
 
-      <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {filteredProducts.map((product) => (
-          <ProductCard key={product.id} product={product} shop={shop} />
-        ))}
-      </section>
+      {loadingProducts ? (
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white"
+            />
+          ))}
+        </div>
+      ) : products.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+          <h3 className="text-base font-bold text-slate-900">No matching products</h3>
+          <p className="mt-1 text-sm text-slate-600">
+            Try clearing the item search or category filter.
+          </p>
+        </div>
+      ) : (
+        <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {products.map((product) => (
+            <ProductCard key={product.id} product={product} shop={shop} />
+          ))}
+        </section>
+      )}
 
       {currentShopCartCount > 0 && (
         <div className="fixed bottom-4 left-4 right-4 z-20 mx-auto max-w-3xl">

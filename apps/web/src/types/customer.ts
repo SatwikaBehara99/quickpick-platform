@@ -1,50 +1,4 @@
-import { ShopStatus } from '@quickpick/shared-types';
-
-export interface CityOption {
-  id: string;
-  name: string;
-  state: string;
-  latitude: number;
-  longitude: number;
-  neighborhoods: string[];
-}
-
-export interface DemoProduct {
-  id: string;
-  shopId: string;
-  name: string;
-  category: string;
-  description: string;
-  priceMinor: number;
-  currency: 'INR';
-  stockCount: number;
-  isAvailable: boolean;
-  unitLabel: string;
-  badge?: string;
-}
-
-export interface DemoShop {
-  id: string;
-  name: string;
-  cityId: string;
-  neighborhood: string;
-  category: ShopCategory;
-  tagline: string;
-  description: string;
-  address: string;
-  latitude: number;
-  longitude: number;
-  status: ShopStatus;
-  isOpen: boolean;
-  rating: number;
-  reviewCount: number;
-  prepMinutesMin: number;
-  prepMinutesMax: number;
-  openHours: string;
-  pickupInstructions: string;
-  accentGradient: string;
-  products: DemoProduct[];
-}
+import { ProductSummary } from '@quickpick/shared-types';
 
 export type ShopCategory =
   | 'All'
@@ -59,13 +13,15 @@ export interface PickupSlot {
   id: string;
   label: string;
   windowText: string;
+  offsetMinutes: number;
   badge?: string;
 }
 
 export interface CartItem {
-  product: DemoProduct;
+  product: ProductSummary;
   shopId: string;
   shopName: string;
+  shopNeighborhood: string;
   quantity: number;
 }
 
@@ -76,18 +32,4 @@ export interface AiParsedIntent {
   maxPriceMinor: number | null;
   openOnly: boolean;
   fastPrepOnly: boolean;
-}
-
-export interface DemoOrderConfirmation {
-  demoOrderNumber: string;
-  demoPickupCode: string;
-  shopId: string;
-  shopName: string;
-  shopAddress: string;
-  pickupInstructions: string;
-  pickupSlot: PickupSlot;
-  notes: string;
-  items: CartItem[];
-  totalMinor: number;
-  createdAtIso: string;
 }
