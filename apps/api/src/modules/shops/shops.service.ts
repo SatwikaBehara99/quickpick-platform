@@ -277,6 +277,7 @@ export class ShopsService {
         isAvailable: boolean;
         unitLabel: string;
         badge: string | null;
+        imageUrl: string | null;
       }>;
     },
     distanceKm: number,
@@ -293,6 +294,7 @@ export class ShopsService {
       isAvailable: p.isAvailable,
       unitLabel: p.unitLabel,
       badge: p.badge,
+      imageUrl: p.imageUrl,
     }));
 
     const availableProducts = products.filter(

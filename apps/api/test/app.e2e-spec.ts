@@ -126,7 +126,158 @@ describe('Quick Pick API Integration (e2e)', () => {
 
     const pickupCode = orderRes.body.pickupCode as string;
 
-    // 7. Merchant login & view incoming order
+    // 7. Security: Unauthenticated & Customer role blocked from merchant APIs
+    await request(app.getHttpServer()).get('/api/shops/merchant/my').expect(401);
+    await request(app.getHttpServer()).get('/api/orders/merchant').expect(401);
+    await request(app.getHttpServer()).get('/api/orders/merchant/summary').expect(401);
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .send({ pickupCode })
+      .expect(401);
+    await request(app.getHttpServer())
+      .patch('/api/shops/shop-hearth-crumb/open')
+      .send({ isOpen: false })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .get('/api/shops/merchant/my')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(403);
+    await request(app.getHttpServer())
+      .post('/api/shops')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        cityId: 'bengaluru',
+        name: 'Unauthorized Shop',
+        neighborhood: 'Test',
+        category: 'Bakery',
+        address: '123 Test',
+        latitude: 12.97,
+        longitude: 77.59,
+      })
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch('/api/shops/shop-hearth-crumb/open')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ isOpen: false })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post('/api/shops/shop-hearth-crumb/products')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        name: 'Blocked Loaf',
+        category: 'Loaves',
+        priceMinor: 10000,
+        stockCount: 5,
+      })
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch('/api/products/prod-hc-1')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ priceMinor: 10000 })
+      .expect(403);
+    await request(app.getHttpServer())
+      .get('/api/orders/merchant')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(403);
+    await request(app.getHttpServer())
+      .get('/api/orders/merchant/summary')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(403);
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ pickupCode })
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch(`/api/orders/${createdOrderId}/status`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ status: OrderStatus.CONFIRMED })
+      .expect(403);
+
+    // 8. Security: Cross-merchant isolation (roaster@quickpick.local vs baker's Hearth & Crumb)
+    const otherMerchLoginRes = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({
+        email: 'roaster@quickpick.local',
+        password: 'QuickPick@2026',
+      })
+      .expect(200);
+    const otherMerchantToken = otherMerchLoginRes.body.accessToken as string;
+
+    const otherShopsRes = await request(app.getHttpServer())
+      .get('/api/shops/merchant/my')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .expect(200);
+    expect(
+      otherShopsRes.body.some((s: { id: string }) => s.id === 'shop-hearth-crumb'),
+    ).toBe(false);
+
+    const otherOrdersRes = await request(app.getHttpServer())
+      .get('/api/orders/merchant')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .expect(200);
+    expect(
+      otherOrdersRes.body.some((o: { id: string }) => o.id === createdOrderId),
+    ).toBe(false);
+
+    await request(app.getHttpServer())
+      .get('/api/orders/merchant?shopId=shop-hearth-crumb')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get('/api/orders/merchant/summary?shopId=shop-hearth-crumb')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get(`/api/orders/${createdOrderId}`)
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch(`/api/orders/${createdOrderId}/status`)
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .send({ status: OrderStatus.CONFIRMED })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/shops/shop-hearth-crumb/products')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .send({
+        name: 'Intruder Loaf',
+        category: 'Loaves',
+        priceMinor: 10000,
+        stockCount: 5,
+      })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch('/api/products/prod-hc-1')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .send({ priceMinor: 10000 })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch('/api/shops/shop-hearth-crumb/open')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .send({ isOpen: false })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .send({ pickupCode })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .send({ pickupCode, shopId: 'shop-hearth-crumb' })
+      .expect(403);
+
+    // 9. Merchant login & view incoming order
     const merchLoginRes = await request(app.getHttpServer())
       .post('/api/auth/login')
       .send({
@@ -136,6 +287,13 @@ describe('Quick Pick API Integration (e2e)', () => {
       .expect(200);
     const merchantToken = merchLoginRes.body.accessToken as string;
 
+    // Cannot verify pickup code before READY_FOR_PICKUP
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({ pickupCode, shopId: 'shop-hearth-crumb' })
+      .expect(400);
+
     const merchOrdersRes = await request(app.getHttpServer())
       .get('/api/orders/merchant')
       .set('Authorization', `Bearer ${merchantToken}`)
@@ -144,7 +302,13 @@ describe('Quick Pick API Integration (e2e)', () => {
       merchOrdersRes.body.some((o: { id: string }) => o.id === createdOrderId),
     ).toBe(true);
 
-    // 8. Merchant advances order status through pickup completion
+    const summaryRes = await request(app.getHttpServer())
+      .get('/api/orders/merchant/summary')
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .expect(200);
+    expect(summaryRes.body.totalOrders).toBeGreaterThanOrEqual(1);
+
+    // 10. Merchant advances order status through pickup completion
     await request(app.getHttpServer())
       .patch(`/api/orders/${createdOrderId}/status`)
       .set('Authorization', `Bearer ${merchantToken}`)
@@ -163,20 +327,55 @@ describe('Quick Pick API Integration (e2e)', () => {
       .send({ status: OrderStatus.READY_FOR_PICKUP })
       .expect(200);
 
-    // Wrong pickup code rejected
+    // Cross-merchant pickup verify attempt still blocked when READY_FOR_PICKUP
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .set('Authorization', `Bearer ${otherMerchantToken}`)
+      .send({ pickupCode })
+      .expect(404);
+
+    // Wrong pickup code rejected and leaves READY_FOR_PICKUP intact
     await request(app.getHttpServer())
       .patch(`/api/orders/${createdOrderId}/status`)
       .set('Authorization', `Bearer ${merchantToken}`)
       .send({ status: OrderStatus.PICKED_UP, pickupCode: '000000' })
       .expect(400);
 
-    // Valid pickup code succeeds
-    const pickedUpRes = await request(app.getHttpServer())
-      .patch(`/api/orders/${createdOrderId}/status`)
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
       .set('Authorization', `Bearer ${merchantToken}`)
-      .send({ status: OrderStatus.PICKED_UP, pickupCode })
-      .expect(200);
+      .send({ pickupCode: '000000', shopId: 'shop-hearth-crumb' })
+      .expect(404);
+
+    // Valid pickup code via verify-pickup endpoint succeeds
+    const pickedUpRes = await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({ pickupCode, shopId: 'shop-hearth-crumb' })
+      .expect(201);
 
     expect(pickedUpRes.body.status).toBe(OrderStatus.PICKED_UP);
+
+    // Repeated verification cannot complete the same order twice
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({ pickupCode, shopId: 'shop-hearth-crumb' })
+      .expect(400);
+
+    // Toggle shop closed and back open as merchant owner
+    const closedRes = await request(app.getHttpServer())
+      .patch('/api/shops/shop-hearth-crumb/open')
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({ isOpen: false })
+      .expect(200);
+    expect(closedRes.body.isOpen).toBe(false);
+
+    const reopenedRes = await request(app.getHttpServer())
+      .patch('/api/shops/shop-hearth-crumb/open')
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({ isOpen: true })
+      .expect(200);
+    expect(reopenedRes.body.isOpen).toBe(true);
   });
 });

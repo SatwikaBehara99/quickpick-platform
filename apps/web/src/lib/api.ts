@@ -1,6 +1,8 @@
 import {
   AuthResponse,
   CitySummary,
+  MerchantDashboardSummary,
+  OrderStatus,
   OrderSummary,
   ProductSummary,
   ShopSummary,
@@ -169,4 +171,131 @@ export function fetchOrderById(
 
 export function fetchMyOrders(token: string): Promise<OrderSummary[]> {
   return request<OrderSummary[]>('/orders/my', { token });
+}
+
+export function registerMerchant(payload: {
+  email: string;
+  password: string;
+  fullName: string;
+}): Promise<AuthResponse> {
+  return request<AuthResponse>('/auth/register/merchant', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchMerchantShops(token: string): Promise<ShopSummary[]> {
+  return request<ShopSummary[]>('/shops/merchant/my', { token });
+}
+
+export function toggleMerchantShopOpen(
+  token: string,
+  shopId: string,
+  isOpen: boolean,
+): Promise<ShopSummary> {
+  return request<ShopSummary>(`/shops/${encodeURIComponent(shopId)}/open`, {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify({ isOpen }),
+  });
+}
+
+export function fetchMerchantSummary(
+  token: string,
+  shopId?: string,
+): Promise<MerchantDashboardSummary> {
+  const qs = shopId ? `?shopId=${encodeURIComponent(shopId)}` : '';
+  return request<MerchantDashboardSummary>(`/orders/merchant/summary${qs}`, {
+    token,
+  });
+}
+
+export function fetchMerchantOrders(
+  token: string,
+  params: { status?: OrderStatus; shopId?: string } = {},
+): Promise<OrderSummary[]> {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set('status', params.status);
+  if (params.shopId) qs.set('shopId', params.shopId);
+  const query = qs.toString();
+  return request<OrderSummary[]>(
+    `/orders/merchant${query ? `?${query}` : ''}`,
+    { token },
+  );
+}
+
+export function updateMerchantOrderStatus(
+  token: string,
+  orderId: string,
+  payload: { status: OrderStatus; pickupCode?: string },
+): Promise<OrderSummary> {
+  return request<OrderSummary>(
+    `/orders/${encodeURIComponent(orderId)}/status`,
+    {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function verifyMerchantPickupCode(
+  token: string,
+  payload: { pickupCode: string; shopId?: string },
+): Promise<OrderSummary> {
+  return request<OrderSummary>('/orders/merchant/verify-pickup', {
+    method: 'POST',
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createMerchantProduct(
+  token: string,
+  shopId: string,
+  payload: {
+    name: string;
+    category: string;
+    description?: string;
+    priceMinor: number;
+    stockCount: number;
+    isAvailable?: boolean;
+    unitLabel?: string;
+    badge?: string;
+    imageUrl?: string;
+  },
+): Promise<ProductSummary> {
+  return request<ProductSummary>(
+    `/shops/${encodeURIComponent(shopId)}/products`,
+    {
+      method: 'POST',
+      token,
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function updateMerchantProduct(
+  token: string,
+  productId: string,
+  payload: {
+    name?: string;
+    category?: string;
+    description?: string;
+    priceMinor?: number;
+    stockCount?: number;
+    isAvailable?: boolean;
+    unitLabel?: string;
+    badge?: string | null;
+    imageUrl?: string | null;
+  },
+): Promise<ProductSummary> {
+  return request<ProductSummary>(
+    `/products/${encodeURIComponent(productId)}`,
+    {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(payload),
+    },
+  );
 }

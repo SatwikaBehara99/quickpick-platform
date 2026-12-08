@@ -47,4 +47,9 @@ export class CreateProductDto {
   @IsOptional()
   @IsString()
   badge?: string;
+
+  @ApiPropertyOptional({ example: 'https://example.com/product.jpg' })
+  @IsOptional()
+  @IsString()
+  imageUrl?: string;
 }
