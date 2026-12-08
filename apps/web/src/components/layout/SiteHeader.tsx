@@ -8,7 +8,8 @@ import { MapPinIcon, ShoppingBagIcon } from '@/components/ui/Icons';
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const { selectedCity, cartCount, openCart } = useCustomerStore();
+  const { selectedCity, cartCount, openCart, authUser, openAuthModal, signOut } =
+    useCustomerStore();
 
   const navItems = [
     { href: '/customer', label: 'Explore Shops' },
@@ -53,8 +54,31 @@ export function SiteHeader() {
             className="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 sm:inline-flex"
           >
             <MapPinIcon className="h-3.5 w-3.5 text-emerald-700" />
-            {selectedCity.name}
+            {selectedCity?.name ?? 'Select City'}
           </Link>
+
+          {authUser ? (
+            <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs sm:flex">
+              <span className="max-w-[120px] truncate font-semibold text-slate-800">
+                {authUser.fullName}
+              </span>
+              <button
+                type="button"
+                onClick={signOut}
+                className="font-semibold text-slate-500 hover:text-rose-600"
+              >
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={openAuthModal}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              Sign in
+            </button>
+          )}
 
           <button
             type="button"

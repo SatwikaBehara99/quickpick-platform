@@ -1,0 +1,99 @@
+import { ForbiddenException } from '@nestjs/common';
+import { ShopStatus } from '@quickpick/shared-types';
+import { calculateHaversineDistanceKm } from '../../common/utils/geo.util';
+import { ShopsService } from './shops.service';
+
+describe('ShopsService', () => {
+  const mockPrisma = {
+    city: { findUnique: jest.fn() },
+    shop: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+  };
+
+  let shopsService: ShopsService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    shopsService = new ShopsService(mockPrisma as never);
+  });
+
+  it('calculates reasonable Haversine distance in km', () => {
+    const distance = calculateHaversineDistanceKm(12.9716, 77.5946, 12.9784, 77.6408);
+    expect(distance).toBeGreaterThan(4);
+    expect(distance).toBeLessThan(6);
+  });
+
+  it('filters shops by radiusKm when coordinates are supplied', async () => {
+    mockPrisma.shop.findMany.mockResolvedValue([
+      {
+        id: 'near-shop',
+        ownerId: 'm1',
+        cityId: 'bengaluru',
+        name: 'Near Shop',
+        neighborhood: 'MG Road',
+        category: 'Coffee',
+        tagline: '',
+        description: null,
+        address: '1 MG Rd',
+        latitude: 12.975,
+        longitude: 77.6,
+        status: ShopStatus.APPROVED,
+        isOpen: true,
+        rating: 4.9,
+        reviewCount: 10,
+        prepMinutesMin: 10,
+        prepMinutesMax: 15,
+        openHours: '8-8',
+        pickupInstructions: 'Counter',
+        accentGradient: '',
+        createdAt: new Date('2026-12-08T10:00:00Z'),
+        city: { latitude: 12.9716, longitude: 77.5946 },
+        products: [],
+      },
+      {
+        id: 'far-shop',
+        ownerId: 'm1',
+        cityId: 'mumbai',
+        name: 'Far Shop',
+        neighborhood: 'Bandra',
+        category: 'Coffee',
+        tagline: '',
+        description: null,
+        address: 'Bandra',
+        latitude: 19.076,
+        longitude: 72.8777,
+        status: ShopStatus.APPROVED,
+        isOpen: true,
+        rating: 4.5,
+        reviewCount: 5,
+        prepMinutesMin: 10,
+        prepMinutesMax: 15,
+        openHours: '8-8',
+        pickupInstructions: 'Counter',
+        accentGradient: '',
+        createdAt: new Date('2026-12-08T10:00:00Z'),
+        city: { latitude: 19.076, longitude: 72.8777 },
+        products: [],
+      },
+    ]);
+
+    const result = await shopsService.listShops({
+      lat: 12.9716,
+      lng: 77.5946,
+      radiusKm: 10,
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('near-shop');
+  });
+
+  it('blocks non-owner merchant from toggling shop open status', async () => {
+    mockPrisma.shop.findUnique.mockResolvedValue({
+      id: 'shop-1',
+      ownerId: 'owner-1',
+    });
+
+    await expect(
+      shopsService.updateShopOpenStatus('shop-1', 'other-merchant', false),
+    ).rejects.toThrow(ForbiddenException);
+  });
+});

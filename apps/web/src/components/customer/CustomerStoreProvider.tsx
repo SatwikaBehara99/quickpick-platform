@@ -1,39 +1,67 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
-import { DEMO_CITIES, DEMO_SHOPS, PICKUP_SLOTS } from '@/data/demo-customer-data';
 import {
-  CartItem,
-  CityOption,
-  DemoOrderConfirmation,
-  DemoProduct,
-  DemoShop,
-  PickupSlot,
-} from '@/types/customer';
+  CitySummary,
+  OrderSummary,
+  ProductSummary,
+  ShopSummary,
+  UserSummary,
+} from '@quickpick/shared-types';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { PICKUP_SLOTS } from '@/data/demo-customer-data';
+import {
+  createOrder as apiCreateOrder,
+  fetchCities,
+  fetchMe,
+  loginUser,
+  registerCustomer,
+} from '@/lib/api';
+import { CartItem, PickupSlot } from '@/types/customer';
 
 export type GeolocationState = 'idle' | 'locating' | 'granted' | 'denied' | 'unsupported';
 
 interface ShopConflictPrompt {
   existingShopName: string;
-  incomingShop: DemoShop;
-  incomingProduct: DemoProduct;
+  incomingShop: ShopSummary;
+  incomingProduct: ProductSummary;
 }
 
+const TOKEN_STORAGE_KEY = 'quickpick_access_token';
+
 interface CustomerStoreContextValue {
-  selectedCity: CityOption;
+  cities: CitySummary[];
+  citiesLoading: boolean;
+  citiesError: string | null;
+  reloadCities: () => void;
+  selectedCity: CitySummary | null;
   setSelectedCityById: (cityId: string) => void;
-  activeCoordinates: { latitude: number; longitude: number; source: 'city' | 'device' };
+  activeCoordinates: { latitude: number; longitude: number; source: 'city' | 'device' } | null;
   geoState: GeolocationState;
   geoMessage: string | null;
   requestDeviceLocation: () => void;
+  authUser: UserSummary | null;
+  authToken: string | null;
+  authLoading: boolean;
+  isAuthModalOpen: boolean;
+  openAuthModal: () => void;
+  closeAuthModal: () => void;
+  signIn: (email: string, password: string) => Promise<void>;
+  registerAccount: (fullName: string, email: string, password: string) => Promise<void>;
+  signOut: () => void;
   cartItems: CartItem[];
-  cartShop: DemoShop | null;
   cartCount: number;
   cartSubtotalMinor: number;
   isCartOpen: boolean;
   openCart: () => void;
   closeCart: () => void;
-  addToCart: (product: DemoProduct, shop: DemoShop) => void;
+  addToCart: (product: ProductSummary, shop: ShopSummary) => void;
   updateItemQuantity: (productId: string, delta: number) => void;
   clearCart: () => void;
   shopConflict: ShopConflictPrompt | null;
@@ -43,36 +71,98 @@ interface CustomerStoreContextValue {
   setSelectedPickupSlot: (slot: PickupSlot) => void;
   pickupNotes: string;
   setPickupNotes: (notes: string) => void;
-  lastDemoOrder: DemoOrderConfirmation | null;
-  createDemoOrderPreview: () => DemoOrderConfirmation | null;
+  lastCreatedOrder: OrderSummary | null;
+  submitPreOrder: () => Promise<OrderSummary>;
 }
 
 const CustomerStoreContext = createContext<CustomerStoreContextValue | null>(null);
 
 export function CustomerStoreProvider({ children }: { children: React.ReactNode }) {
-  const [selectedCity, setSelectedCity] = useState<CityOption>(DEMO_CITIES[0]);
+  const [cities, setCities] = useState<CitySummary[]>([]);
+  const [citiesLoading, setCitiesLoading] = useState(true);
+  const [citiesError, setCitiesError] = useState<string | null>(null);
+  const [selectedCityId, setSelectedCityId] = useState<string>('bengaluru');
+
   const [deviceCoords, setDeviceCoords] = useState<{ latitude: number; longitude: number } | null>(
     null,
   );
   const [geoState, setGeoState] = useState<GeolocationState>('idle');
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
 
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<UserSummary | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [shopConflict, setShopConflict] = useState<ShopConflictPrompt | null>(null);
   const [selectedPickupSlot, setSelectedPickupSlot] = useState<PickupSlot>(PICKUP_SLOTS[0]);
   const [pickupNotes, setPickupNotes] = useState('');
-  const [lastDemoOrder, setLastDemoOrder] = useState<DemoOrderConfirmation | null>(null);
+  const [lastCreatedOrder, setLastCreatedOrder] = useState<OrderSummary | null>(null);
 
-  const setSelectedCityById = useCallback((cityId: string) => {
-    const found = DEMO_CITIES.find((c) => c.id === cityId);
-    if (found) {
-      setSelectedCity(found);
-      setDeviceCoords(null);
-      setGeoState('idle');
-      setGeoMessage(`Showing demo shops centered in ${found.name}.`);
+  const loadCities = useCallback(async () => {
+    setCitiesLoading(true);
+    setCitiesError(null);
+    try {
+      const data = await fetchCities();
+      setCities(data);
+      if (data.length > 0) {
+        setSelectedCityId((prev) =>
+          data.some((c) => c.id === prev) ? prev : data[0].id,
+        );
+      }
+    } catch (err) {
+      setCitiesError(
+        err instanceof Error ? err.message : 'Unable to load supported cities from API.',
+      );
+    } finally {
+      setCitiesLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    void loadCities();
+  }, [loadCities]);
+
+  useEffect(() => {
+    const storedToken =
+      typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
+    if (!storedToken) {
+      setAuthLoading(false);
+      return;
+    }
+
+    fetchMe(storedToken)
+      .then((user) => {
+        setAuthToken(storedToken);
+        setAuthUser(user);
+      })
+      .catch(() => {
+        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      })
+      .finally(() => {
+        setAuthLoading(false);
+      });
+  }, []);
+
+  const selectedCity = useMemo(
+    () => cities.find((c) => c.id === selectedCityId) ?? cities[0] ?? null,
+    [cities, selectedCityId],
+  );
+
+  const setSelectedCityById = useCallback(
+    (cityId: string) => {
+      const found = cities.find((c) => c.id === cityId);
+      if (found) {
+        setSelectedCityId(found.id);
+        setDeviceCoords(null);
+        setGeoState('idle');
+        setGeoMessage(`Showing nearby shops in ${found.name}.`);
+      }
+    },
+    [cities],
+  );
 
   const requestDeviceLocation = useCallback(() => {
     if (typeof window === 'undefined' || !('geolocation' in navigator)) {
@@ -98,28 +188,55 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
       () => {
         setGeoState('denied');
         setGeoMessage(
-          `Location permission was declined. Showing distances from ${selectedCity.name} city center.`,
+          `Location permission was declined. Showing distances from ${
+            selectedCity?.name ?? 'city'
+          } center.`,
         );
       },
       { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 },
     );
-  }, [selectedCity.name]);
+  }, [selectedCity?.name]);
 
   const activeCoordinates = useMemo(() => {
     if (deviceCoords) {
       return { ...deviceCoords, source: 'device' as const };
     }
-    return {
-      latitude: selectedCity.latitude,
-      longitude: selectedCity.longitude,
-      source: 'city' as const,
-    };
+    if (selectedCity) {
+      return {
+        latitude: selectedCity.latitude,
+        longitude: selectedCity.longitude,
+        source: 'city' as const,
+      };
+    }
+    return null;
   }, [deviceCoords, selectedCity]);
 
-  const cartShop = useMemo(() => {
-    const shopId = cartItems[0]?.shopId;
-    return shopId ? (DEMO_SHOPS.find((s) => s.id === shopId) ?? null) : null;
-  }, [cartItems]);
+  const signIn = useCallback(async (email: string, password: string) => {
+    const res = await loginUser({ email, password });
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken);
+    setAuthToken(res.accessToken);
+    setAuthUser(res.user);
+    setIsAuthModalOpen(false);
+  }, []);
+
+  const registerAccount = useCallback(
+    async (fullName: string, email: string, password: string) => {
+      const res = await registerCustomer({ fullName, email, password });
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken);
+      setAuthToken(res.accessToken);
+      setAuthUser(res.user);
+      setIsAuthModalOpen(false);
+    },
+    [],
+  );
+
+  const signOut = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+    setAuthToken(null);
+    setAuthUser(null);
+  }, []);
 
   const cartCount = useMemo(
     () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
@@ -132,7 +249,7 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   );
 
   const addToCart = useCallback(
-    (product: DemoProduct, shop: DemoShop) => {
+    (product: ProductSummary, shop: ShopSummary) => {
       if (!product.isAvailable || product.stockCount <= 0) return;
 
       const activeShopId = cartItems[0]?.shopId;
@@ -153,7 +270,16 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
             i.product.id === product.id ? { ...i, quantity: nextQty } : i,
           );
         }
-        return [...prev, { product, shopId: shop.id, shopName: shop.name, quantity: 1 }];
+        return [
+          ...prev,
+          {
+            product,
+            shopId: shop.id,
+            shopName: shop.name,
+            shopNeighborhood: shop.neighborhood,
+            quantity: 1,
+          },
+        ];
       });
     },
     [cartItems],
@@ -166,6 +292,7 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
         product: shopConflict.incomingProduct,
         shopId: shopConflict.incomingShop.id,
         shopName: shopConflict.incomingShop.name,
+        shopNeighborhood: shopConflict.incomingShop.neighborhood,
         quantity: 1,
       },
     ]);
@@ -193,40 +320,54 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     setCartItems([]);
   }, []);
 
-  const createDemoOrderPreview = useCallback((): DemoOrderConfirmation | null => {
-    if (cartItems.length === 0 || !cartShop) return null;
+  const submitPreOrder = useCallback(async (): Promise<OrderSummary> => {
+    if (!authToken) {
+      throw new Error('Please sign in with a customer account to place a pre-order.');
+    }
+    if (cartItems.length === 0) {
+      throw new Error('Your pickup cart is empty.');
+    }
 
-    const randomDigits = Math.floor(1000 + Math.random() * 9000);
-    const confirmation: DemoOrderConfirmation = {
-      demoOrderNumber: `QP-DEMO-${randomDigits}`,
-      demoPickupCode: `${randomDigits}`,
-      shopId: cartShop.id,
-      shopName: cartShop.name,
-      shopAddress: cartShop.address,
-      pickupInstructions: cartShop.pickupInstructions,
-      pickupSlot: selectedPickupSlot,
-      notes: pickupNotes.trim(),
-      items: cartItems,
-      totalMinor: cartSubtotalMinor,
-      createdAtIso: new Date().toISOString(),
-    };
+    const shopId = cartItems[0].shopId;
+    const order = await apiCreateOrder(authToken, {
+      shopId,
+      items: cartItems.map((item) => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+      })),
+      pickupWindowLabel: `${selectedPickupSlot.label} (${selectedPickupSlot.windowText})`,
+      pickupOffsetMinutes: selectedPickupSlot.offsetMinutes,
+      notes: pickupNotes.trim() || undefined,
+    });
 
-    setLastDemoOrder(confirmation);
+    setLastCreatedOrder(order);
     setCartItems([]);
     setPickupNotes('');
     setIsCartOpen(false);
-    return confirmation;
-  }, [cartItems, cartShop, cartSubtotalMinor, pickupNotes, selectedPickupSlot]);
+    return order;
+  }, [authToken, cartItems, pickupNotes, selectedPickupSlot]);
 
   const value: CustomerStoreContextValue = {
+    cities,
+    citiesLoading,
+    citiesError,
+    reloadCities: () => void loadCities(),
     selectedCity,
     setSelectedCityById,
     activeCoordinates,
     geoState,
     geoMessage,
     requestDeviceLocation,
+    authUser,
+    authToken,
+    authLoading,
+    isAuthModalOpen,
+    openAuthModal: () => setIsAuthModalOpen(true),
+    closeAuthModal: () => setIsAuthModalOpen(false),
+    signIn,
+    registerAccount,
+    signOut,
     cartItems,
-    cartShop,
     cartCount,
     cartSubtotalMinor,
     isCartOpen,
@@ -242,8 +383,8 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     setSelectedPickupSlot,
     pickupNotes,
     setPickupNotes,
-    lastDemoOrder,
-    createDemoOrderPreview,
+    lastCreatedOrder,
+    submitPreOrder,
   };
 
   return <CustomerStoreContext.Provider value={value}>{children}</CustomerStoreContext.Provider>;

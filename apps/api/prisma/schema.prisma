@@ -29,6 +29,19 @@ enum OrderStatus {
   REJECTED
 }
 
+model City {
+  id            String   @id
+  name          String
+  state         String
+  latitude      Float
+  longitude     Float
+  neighborhoods String[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shops Shop[]
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -45,25 +58,38 @@ model User {
 }
 
 model Shop {
-  id          String     @id @default(cuid())
-  ownerId     String
-  name        String
-  category    String
-  description String?
-  address     String
-  latitude    Float
-  longitude   Float
-  status      ShopStatus @default(PENDING_APPROVAL)
-  isOpen      Boolean    @default(true)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  id                 String     @id @default(cuid())
+  ownerId            String
+  cityId             String
+  name               String
+  neighborhood       String     @default("")
+  category           String
+  tagline            String     @default("")
+  description        String?
+  address            String
+  latitude           Float
+  longitude          Float
+  status             ShopStatus @default(PENDING_APPROVAL)
+  isOpen             Boolean    @default(true)
+  rating             Float      @default(4.8)
+  reviewCount        Int        @default(0)
+  prepMinutesMin     Int        @default(10)
+  prepMinutesMax     Int        @default(20)
+  openHours          String     @default("9:00 AM – 9:00 PM")
+  pickupInstructions String     @default("Show your pickup code at the counter.")
+  accentGradient     String     @default("from-emerald-500/20 via-teal-500/10 to-sky-500/10")
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
   owner    User      @relation("MerchantShops", fields: [ownerId], references: [id], onDelete: Restrict)
+  city     City      @relation(fields: [cityId], references: [id], onDelete: Restrict)
   products Product[]
   orders   Order[]
 
   @@index([ownerId])
+  @@index([cityId])
   @@index([status, isOpen])
+  @@index([category])
   @@index([latitude, longitude])
 }
 
@@ -71,11 +97,14 @@ model Product {
   id          String   @id @default(cuid())
   shopId      String
   name        String
+  category    String   @default("General")
   description String?
   priceMinor  Int
   currency    String   @default("INR")
   stockCount  Int      @default(0)
   isAvailable Boolean  @default(true)
+  unitLabel   String   @default("1 unit")
+  badge       String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -83,6 +112,7 @@ model Product {
   orderItems OrderItem[]
 
   @@index([shopId, isAvailable])
+  @@index([category])
 }
 
 model Order {
@@ -92,6 +122,7 @@ model Order {
   shopId            String
   status            OrderStatus @default(PENDING)
   pickupCode        String
+  pickupWindowLabel String      @default("Express Pickup (15–20 mins)")
   pickupWindowStart DateTime
   pickupWindowEnd   DateTime
   totalMinor        Int

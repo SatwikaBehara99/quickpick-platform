@@ -1,6 +1,7 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { ShopSummary } from '@quickpick/shared-types';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AiSearchPanel } from '@/components/customer/AiSearchPanel';
 import { CityAndLocationBar } from '@/components/customer/CityAndLocationBar';
@@ -8,12 +9,8 @@ import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { DemoBanner } from '@/components/customer/DemoBanner';
 import { ShopCard } from '@/components/customer/ShopCard';
 import { SearchIcon } from '@/components/ui/Icons';
-import {
-  calculateDistanceKm,
-  DEMO_SHOPS,
-  parseAiPreviewIntent,
-  SHOP_CATEGORIES,
-} from '@/data/demo-customer-data';
+import { parseAiPreviewIntent, SHOP_CATEGORIES } from '@/data/demo-customer-data';
+import { fetchShops } from '@/lib/api';
 import { AiParsedIntent, ShopCategory } from '@/types/customer';
 
 type SortOption = 'distance' | 'rating' | 'prep';
@@ -36,6 +33,10 @@ function CustomerDiscoveryContent() {
     initialQuery.trim().split(/\s+/).length >= 3 ? parseAiPreviewIntent(initialQuery) : null,
   );
 
+  const [shops, setShops] = useState<ShopSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
     const paramCat = searchParams.get('category') as ShopCategory | null;
     if (paramCat && SHOP_CATEGORIES.includes(paramCat)) {
@@ -55,29 +56,70 @@ function CustomerDiscoveryContent() {
     }
   };
 
-  const filteredShops = useMemo(() => {
-    const cityScoped = showAllCities
-      ? DEMO_SHOPS
-      : DEMO_SHOPS.filter((s) => s.cityId === selectedCity.id);
+  const loadShops = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const effectiveSearch =
+          searchQuery.trim() ||
+          (aiIntent && !aiIntent.detectedCategory ? aiIntent.keywords[0] ?? '' : '');
 
-    const baseList = cityScoped.length > 0 ? cityScoped : DEMO_SHOPS;
-
-    const queryLower = searchQuery.trim().toLowerCase();
-
-    return baseList
-      .map((shop) => {
-        const distanceKm = calculateDistanceKm(
-          activeCoordinates.latitude,
-          activeCoordinates.longitude,
-          shop.latitude,
-          shop.longitude,
+        const data = await fetchShops(
+          {
+            cityId: showAllCities ? undefined : selectedCity?.id,
+            category: selectedCategory,
+            search: effectiveSearch || undefined,
+            isOpen: openNowOnly ? true : undefined,
+            lat: activeCoordinates?.latitude,
+            lng: activeCoordinates?.longitude,
+            sort: sortBy,
+          },
+          signal,
         );
+        setShops(data);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Unable to fetch nearby shops.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      activeCoordinates?.latitude,
+      activeCoordinates?.longitude,
+      aiIntent,
+      openNowOnly,
+      searchQuery,
+      selectedCategory,
+      selectedCity?.id,
+      showAllCities,
+      sortBy,
+    ],
+  );
 
-        const matchingProducts = shop.products.filter((product) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void loadShops(controller.signal);
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadShops]);
+
+  const displayedShops = useMemo(() => {
+    return shops
+      .map((shop) => {
+        const products = shop.products ?? [];
+        const queryLower = searchQuery.trim().toLowerCase();
+        const matchingProducts = products.filter((product) => {
           const matchesQuery =
             !queryLower ||
             product.name.toLowerCase().includes(queryLower) ||
-            product.description.toLowerCase().includes(queryLower) ||
+            (product.description ?? '').toLowerCase().includes(queryLower) ||
             product.category.toLowerCase().includes(queryLower);
 
           const matchesAiKeywords =
@@ -86,7 +128,7 @@ function CustomerDiscoveryContent() {
             aiIntent.keywords.some(
               (kw) =>
                 product.name.toLowerCase().includes(kw) ||
-                product.description.toLowerCase().includes(kw) ||
+                (product.description ?? '').toLowerCase().includes(kw) ||
                 shop.name.toLowerCase().includes(kw) ||
                 shop.category.toLowerCase().includes(kw),
             );
@@ -97,52 +139,20 @@ function CustomerDiscoveryContent() {
           return matchesQuery && matchesAiKeywords && matchesPrice;
         });
 
-        const shopTextMatch =
-          !queryLower ||
-          shop.name.toLowerCase().includes(queryLower) ||
-          shop.tagline.toLowerCase().includes(queryLower) ||
-          shop.neighborhood.toLowerCase().includes(queryLower) ||
-          shop.category.toLowerCase().includes(queryLower);
-
-        return {
-          shop,
-          distanceKm,
-          matchingProducts,
-          shopTextMatch,
-        };
+        return { shop, matchingProducts };
       })
-      .filter(({ shop, matchingProducts, shopTextMatch }) => {
-        if (selectedCategory !== 'All' && shop.category !== selectedCategory) return false;
-        if (openNowOnly && !shop.isOpen) return false;
+      .filter(({ shop, matchingProducts }) => {
         if (aiIntent?.fastPrepOnly && shop.prepMinutesMax > 15) return false;
         if (aiIntent && matchingProducts.length === 0) return false;
-        if (queryLower && !shopTextMatch && matchingProducts.length === 0) return false;
         return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'rating') return b.shop.rating - a.shop.rating;
-        if (sortBy === 'prep') return a.shop.prepMinutesMin - b.shop.prepMinutesMin;
-        return a.distanceKm - b.distanceKm;
       });
-  }, [
-    activeCoordinates.latitude,
-    activeCoordinates.longitude,
-    aiIntent,
-    openNowOnly,
-    searchQuery,
-    selectedCategory,
-    selectedCity.id,
-    showAllCities,
-    sortBy,
-  ]);
-
-  const hasCityShops = DEMO_SHOPS.some((s) => s.cityId === selectedCity.id);
+  }, [aiIntent, searchQuery, shops]);
 
   return (
     <div className="space-y-8">
       <DemoBanner
-        title="Customer Discovery Preview"
-        message="City selection, geolocation distance sorting, and AI intent matching run locally against demo shops until backend endpoints are connected."
+        title="Live API + AI UI Preview"
+        message="Shops, inventory, and distances are served live from PostgreSQL. The natural-language AI prompt bar uses a local preview parser until Gemini AI backend integration."
       />
 
       <div className="space-y-2">
@@ -189,7 +199,7 @@ function CustomerDiscoveryContent() {
                 onChange={(e) => setShowAllCities(e.target.checked)}
                 className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
               />
-              All demo cities
+              All cities
             </label>
 
             <select
@@ -226,40 +236,67 @@ function CustomerDiscoveryContent() {
         </div>
       </section>
 
-      {!hasCityShops && !showAllCities && (
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
-          No sample shops are seeded specifically for <strong>{selectedCity.name}</strong> yet, so
-          showing all available demo storefronts sorted by distance.
+      {loading ? (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+            />
+          ))}
         </div>
-      )}
-
-      {filteredShops.length === 0 ? (
+      ) : error ? (
+        <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800 sm:flex-row sm:items-center">
+          <div>
+            <div className="font-bold">Could not load shops from API</div>
+            <div className="mt-0.5 text-xs">{error}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadShops()}
+            className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800"
+          >
+            Retry
+          </button>
+        </div>
+      ) : displayedShops.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
           <h3 className="text-base font-bold text-slate-900">No matching shops found</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Try clearing your search filters, disabling &quot;Open now only&quot;, or switching to
-            all demo cities.
+            {selectedCity && !showAllCities
+              ? `No seeded shops matched in ${selectedCity.name} with your current filters. Try enabling "All cities" or resetting filters.`
+              : 'Try clearing your search filters or disabling "Open now only".'}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCategory('All');
-              setSearchQuery('');
-              setOpenNowOnly(false);
-              setAiIntent(null);
-            }}
-            className="mt-4 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-          >
-            Reset all filters
-          </button>
+          <div className="mt-4 flex flex-wrap justify-center gap-3">
+            {!showAllCities && (
+              <button
+                type="button"
+                onClick={() => setShowAllCities(true)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Show all cities
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('All');
+                setSearchQuery('');
+                setOpenNowOnly(false);
+                setAiIntent(null);
+              }}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              Reset all filters
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredShops.map(({ shop, distanceKm, matchingProducts }) => (
+          {displayedShops.map(({ shop, matchingProducts }) => (
             <ShopCard
               key={shop.id}
               shop={shop}
-              distanceKm={distanceKm}
               highlightedProductNames={
                 aiIntent || searchQuery.trim()
                   ? matchingProducts.map((p) => p.name)
