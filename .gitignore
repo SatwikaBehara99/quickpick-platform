@@ -93,6 +93,11 @@ ios/
 **/out/
 next-env.d.ts
 
+# Playwright
+**/test-results/
+**/playwright-report/
+**/blob-report/
+
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache

@@ -5,13 +5,24 @@ import { CartDrawer } from '@/components/customer/CartDrawer';
 import { CustomerStoreProvider } from '@/components/customer/CustomerStoreProvider';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
+import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Quick Pick — Local Pre-Order & Pickup Platform',
+  title: 'Quick Pick — Local Shop Discovery & Pre-Order Pickup',
   description:
-    'Discover nearby neighborhood shops, browse live inventory, pre-order items, and pick up without waiting.',
+    'Search nearby local shops, check item availability, and pre-order for fast pickup.',
 };
+
+const THEME_INIT_SCRIPT = `
+  (function () {
+    try {
+      var saved = localStorage.getItem('quickpick_theme');
+      var isDark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      if (isDark) document.documentElement.classList.add('dark');
+    } catch (e) {}
+  })();
+`;
 
 export default function RootLayout({
   children,
@@ -19,15 +30,20 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="flex min-h-screen flex-col bg-slate-50 font-sans text-slate-900 antialiased">
-        <CustomerStoreProvider>
-          <SiteHeader />
-          <CartDrawer />
-          <AuthModal />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
-          <SiteFooter />
-        </CustomerStoreProvider>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="flex min-h-screen flex-col bg-canvas font-sans text-fg antialiased">
+        <ThemeProvider>
+          <CustomerStoreProvider>
+            <SiteHeader />
+            <CartDrawer />
+            <AuthModal />
+            <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
+            <SiteFooter />
+          </CustomerStoreProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

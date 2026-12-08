@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
-import { CloseIcon } from '@/components/ui/Icons';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { Input } from '@/components/ui/Input';
 
 export function AuthModal() {
   const { isAuthModalOpen, closeAuthModal, signIn, registerAccount } =
@@ -14,8 +16,6 @@ export function AuthModal() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!isAuthModalOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,123 +38,95 @@ export function AuthModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              {mode === 'login' ? 'Sign in to Quick Pick' : 'Create Customer Account'}
-            </h2>
-            <p className="text-xs text-slate-500">
-              Authenticated against PostgreSQL via NestJS JWT.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={closeAuthModal}
-            aria-label="Close sign in dialog"
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-          >
-            <CloseIcon className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="mt-4 flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-            className={`flex-1 rounded-lg py-2 transition ${
-              mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-            className={`flex-1 rounded-lg py-2 transition ${
-              mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            Register
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-          {mode === 'register' && (
-            <div>
-              <label htmlFor="auth-fullname" className="text-xs font-semibold text-slate-700">
-                Full Name
-              </label>
-              <input
-                id="auth-fullname"
-                type="text"
-                required
-                minLength={2}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Priya Sharma"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-              />
-            </div>
-          )}
-
-          <div>
-            <label htmlFor="auth-email" className="text-xs font-semibold text-slate-700">
-              Email
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="customer@quickpick.local"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="auth-password" className="text-xs font-semibold text-slate-700">
-              Password
-            </label>
-            <input
-              id="auth-password"
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 6 characters"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-            />
-          </div>
-
-          {error && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-          >
-            {submitting
-              ? 'Please wait...'
-              : mode === 'login'
-                ? 'Sign In'
-                : 'Create Account'}
-          </button>
-        </form>
+    <Dialog
+      open={isAuthModalOpen}
+      onClose={closeAuthModal}
+      title={mode === 'login' ? 'Sign in to Quick Pick' : 'Create Customer Account'}
+      subtitle="Authenticated with PostgreSQL & NestJS JWT."
+    >
+      <div className="flex rounded-xl border border-border bg-surface-muted p-1 text-xs font-semibold">
+        <button
+          type="button"
+          data-testid="auth-tab-login"
+          onClick={() => {
+            setMode('login');
+            setError(null);
+          }}
+          className={`flex-1 rounded-lg py-2 transition ${
+            mode === 'login' ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'
+          }`}
+        >
+          Sign In
+        </button>
+        <button
+          type="button"
+          data-testid="auth-tab-register"
+          onClick={() => {
+            setMode('register');
+            setError(null);
+          }}
+          className={`flex-1 rounded-lg py-2 transition ${
+            mode === 'register' ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'
+          }`}
+        >
+          Register
+        </button>
       </div>
-    </div>
+
+      <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+        {mode === 'register' && (
+          <Input
+            id="auth-fullname"
+            label="Full Name"
+            type="text"
+            required
+            minLength={2}
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder="Priya Sharma"
+          />
+        )}
+
+        <Input
+          id="auth-email"
+          label="Email"
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="customer@quickpick.local"
+        />
+
+        <Input
+          id="auth-password"
+          label="Password"
+          type="password"
+          required
+          minLength={6}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Minimum 6 characters"
+        />
+
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+
+        <Button
+          type="submit"
+          disabled={submitting}
+          data-testid="auth-submit-btn"
+          className="w-full"
+        >
+          {submitting
+            ? 'Please wait...'
+            : mode === 'login'
+              ? 'Sign In'
+              : 'Create Account'}
+        </Button>
+      </form>
+    </Dialog>
   );
 }

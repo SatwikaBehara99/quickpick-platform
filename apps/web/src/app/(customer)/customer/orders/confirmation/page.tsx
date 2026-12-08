@@ -5,7 +5,11 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useEffect, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { CheckCircleIcon, ClockIcon, MapPinIcon } from '@/components/ui/Icons';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/StatePanels';
 import { formatPriceMinor } from '@/data/demo-customer-data';
 import { fetchOrderById } from '@/lib/api';
 
@@ -52,28 +56,27 @@ function OrderConfirmationContent() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-3xl rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-600">
-        Loading your order confirmation...
+      <div className="mx-auto max-w-3xl">
+        <Skeleton className="h-80 w-full rounded-3xl" />
       </div>
     );
   }
 
   if (error || !order) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
-        <h1 className="text-xl font-bold text-slate-900">
-          {error ? 'Could not load order' : 'No pre-order selected'}
-        </h1>
-        <p className="mt-2 text-sm text-slate-600">
-          {error ??
-            'Sign in, add items from a nearby shop, and place a pre-order to view your pickup verification code.'}
-        </p>
-        <Link
-          href="/customer"
-          className="mt-5 inline-block rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-        >
-          Discover Nearby Shops
-        </Link>
+      <div className="mx-auto max-w-xl">
+        <EmptyState
+          title={error ? 'Could not load order' : 'No pre-order selected'}
+          description={
+            error ??
+            'Sign in, add items from a nearby shop, and place a pre-order to view your pickup verification code.'
+          }
+          action={
+            <Link href="/customer">
+              <Button>Discover Nearby Shops</Button>
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -82,60 +85,65 @@ function OrderConfirmationContent() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <section className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
+      <Card className="border-brand/30 p-6 sm:p-8">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700">
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-brand">
               <CheckCircleIcon className="h-5 w-5" />
-              Pre-Order Confirmed in PostgreSQL
+              Pre-Order Confirmed
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+            <h1 className="text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">
               {order.shopName ?? 'Quick Pick Store'}
             </h1>
-            <p className="text-xs font-medium text-slate-500">
+            <p className="text-xs font-medium text-fg-muted">
               Order Number:{' '}
-              <span className="font-mono font-semibold text-slate-800">{order.orderNumber}</span>
-              {' · '}Status: <strong className="text-emerald-700">{order.status}</strong>
+              <span className="font-mono font-semibold text-fg" data-testid="order-number">
+                {order.orderNumber}
+              </span>
+              {' · '}Status: <strong className="text-brand">{order.status}</strong>
             </p>
           </div>
 
-          <div className="rounded-2xl border-2 border-dashed border-emerald-400 bg-emerald-50/70 px-6 py-4 text-center">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-800">
+          <div className="rounded-2xl border-2 border-dashed border-brand/50 bg-brand-soft px-6 py-4 text-center">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-brand-soft-fg">
               Pickup Verification Code
             </div>
-            <div className="mt-1 font-mono text-3xl font-extrabold tracking-widest text-slate-950">
+            <div
+              data-testid="pickup-code"
+              className="mt-1 font-mono text-3xl font-extrabold tracking-widest text-fg"
+            >
               {order.pickupCode}
             </div>
           </div>
         </div>
 
-        <div className="mt-6 grid gap-4 rounded-2xl bg-slate-50 p-4 sm:grid-cols-2">
+        <div className="mt-6 grid gap-4 rounded-2xl border border-border bg-surface-muted p-4 sm:grid-cols-2">
           <div className="flex items-start gap-2.5">
-            <ClockIcon className="mt-0.5 h-4 w-4 text-emerald-700" />
+            <ClockIcon className="mt-0.5 h-4 w-4 text-brand" />
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <div className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
                 Pickup Window
               </div>
-              <div className="text-sm font-bold text-slate-900">{order.pickupWindowLabel}</div>
+              <div className="text-sm font-bold text-fg">{order.pickupWindowLabel}</div>
             </div>
           </div>
 
           <div className="flex items-start gap-2.5">
-            <MapPinIcon className="mt-0.5 h-4 w-4 text-emerald-700" />
+            <MapPinIcon className="mt-0.5 h-4 w-4 text-brand" />
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <div className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
                 Pickup Location
               </div>
-              <div className="text-sm font-semibold text-slate-900">{order.shopAddress}</div>
+              <div className="text-sm font-semibold text-fg">{order.shopAddress}</div>
               {order.pickupInstructions && (
-                <div className="text-xs text-slate-600">{order.pickupInstructions}</div>
+                <div className="text-xs text-fg-secondary">{order.pickupInstructions}</div>
               )}
             </div>
           </div>
         </div>
 
         <div className="mt-6">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
             Fulfillment Status
           </h2>
           <div className="mt-3 grid gap-2 sm:grid-cols-5">
@@ -146,8 +154,8 @@ function OrderConfirmationContent() {
                   key={step.status}
                   className={`rounded-xl border px-3 py-2.5 text-xs font-semibold ${
                     reached
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                      : 'border-slate-200 bg-slate-50 text-slate-500'
+                      ? 'border-brand/30 bg-brand-soft text-brand-soft-fg'
+                      : 'border-border bg-surface-muted text-fg-muted'
                   }`}
                 >
                   {step.label}
@@ -157,20 +165,20 @@ function OrderConfirmationContent() {
           </div>
         </div>
 
-        <div className="mt-6 border-t border-slate-200 pt-5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <div className="mt-6 border-t border-border pt-5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
             Order Items
           </h2>
-          <ul className="mt-3 divide-y divide-slate-100">
+          <ul className="mt-3 divide-y divide-border">
             {order.items.map((item) => (
               <li
                 key={item.id}
                 className="flex items-center justify-between py-2.5 text-sm"
               >
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-fg">
                   {item.quantity} × {item.productNameSnapshot}
                 </span>
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-fg">
                   {formatPriceMinor(item.unitPriceMinor * item.quantity)}
                 </span>
               </li>
@@ -178,32 +186,26 @@ function OrderConfirmationContent() {
           </ul>
 
           {order.notes && (
-            <div className="mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-              <strong>Note:</strong> {order.notes}
+            <div className="mt-3 rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs text-fg-secondary">
+              <strong className="text-fg">Note:</strong> {order.notes}
             </div>
           )}
 
-          <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4">
-            <span className="text-sm font-semibold text-slate-600">Server-Verified Total</span>
-            <span className="text-xl font-extrabold text-slate-900">
+          <div className="mt-4 flex items-center justify-between border-t border-border pt-4">
+            <span className="text-sm font-semibold text-fg-secondary">Server-Verified Total</span>
+            <span className="text-xl font-extrabold text-fg">
               {formatPriceMinor(order.totalMinor)}
             </span>
           </div>
         </div>
-      </section>
+      </Card>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href={`/customer/shops/${order.shopId}`}
-          className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          ← Back to {order.shopName ?? 'Shop'}
+        <Link href={`/customer/shops/${order.shopId}`}>
+          <Button variant="outline">← Back to {order.shopName ?? 'Shop'}</Button>
         </Link>
-        <Link
-          href="/customer"
-          className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-        >
-          Browse More Shops
+        <Link href="/customer">
+          <Button variant="secondary">Browse More Shops</Button>
         </Link>
       </div>
     </div>
@@ -214,8 +216,8 @@ export default function OrderConfirmationPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-3xl rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-600">
-          Loading order confirmation...
+        <div className="mx-auto max-w-3xl">
+          <Skeleton className="h-80 w-full rounded-3xl" />
         </div>
       }
     >

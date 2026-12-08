@@ -6,6 +6,9 @@ import { useParams } from 'next/navigation';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { ProductCard } from '@/components/customer/ProductCard';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import {
   ClockIcon,
   MapPinIcon,
@@ -13,6 +16,8 @@ import {
   ShoppingBagIcon,
   StarIcon,
 } from '@/components/ui/Icons';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState, ErrorBanner } from '@/components/ui/StatePanels';
 import { formatPriceMinor } from '@/data/demo-customer-data';
 import { fetchShopById, fetchShopProducts } from '@/lib/api';
 
@@ -99,13 +104,10 @@ export default function ShopDetailPage() {
   if (loadingShop) {
     return (
       <div className="space-y-6">
-        <div className="h-52 animate-pulse rounded-3xl border border-slate-200 bg-white" />
+        <Skeleton className="h-52 w-full rounded-3xl" />
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              className="h-56 animate-pulse rounded-2xl border border-slate-200 bg-white"
-            />
+            <Skeleton key={idx} className="h-52 w-full rounded-2xl" />
           ))}
         </div>
       </div>
@@ -114,28 +116,15 @@ export default function ShopDetailPage() {
 
   if (error || !shop) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-        <h1 className="text-xl font-bold text-slate-900">
-          {error ? 'Unable to load shop' : 'Shop not found'}
-        </h1>
-        <p className="mt-2 text-sm text-slate-600">
-          {error ?? 'This storefront could not be located.'}
-        </p>
-        <div className="mt-5 flex justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => void loadShop()}
-            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Retry
-          </button>
-          <Link
-            href="/customer"
-            className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-          >
-            Back to nearby shops
-          </Link>
-        </div>
+      <div className="space-y-4">
+        <ErrorBanner
+          title={error ? 'Unable to load shop' : 'Shop not found'}
+          message={error ?? 'This storefront could not be located.'}
+          onRetry={() => void loadShop()}
+        />
+        <Link href="/customer" className="inline-block text-sm font-semibold text-brand">
+          ← Back to nearby shops
+        </Link>
       </div>
     );
   }
@@ -143,73 +132,63 @@ export default function ShopDetailPage() {
   const currentShopCartCount = cartItems[0]?.shopId === shop.id ? cartCount : 0;
 
   return (
-    <div className="space-y-8 pb-20">
-      <div className="flex items-center justify-between gap-4">
+    <div className="space-y-6 pb-20">
+      <div>
         <Link
           href="/customer"
-          className="text-sm font-semibold text-slate-600 hover:text-slate-900"
+          className="text-sm font-semibold text-fg-secondary transition hover:text-fg"
         >
           ← Back to nearby shops
         </Link>
       </div>
 
-      <section
-        className={`rounded-3xl border border-slate-200 bg-gradient-to-br ${shop.accentGradient} p-6 shadow-sm sm:p-8`}
-      >
+      <Card className="p-6 sm:p-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-800 shadow-sm">
-                {shop.category}
-              </span>
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  shop.isOpen
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-800 text-slate-100'
-                }`}
-              >
+              <Badge variant="neutral">{shop.category}</Badge>
+              <Badge variant={shop.isOpen ? 'success' : 'neutral'}>
                 {shop.isOpen ? 'Open for Pickup' : 'Currently Closed'}
-              </span>
+              </Badge>
             </div>
 
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+            <h1 className="text-2xl font-extrabold tracking-tight text-fg sm:text-4xl">
               {shop.name}
             </h1>
             {shop.description && (
-              <p className="text-sm leading-relaxed text-slate-700 sm:text-base">
+              <p className="text-sm leading-relaxed text-fg-secondary sm:text-base">
                 {shop.description}
               </p>
             )}
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs font-medium text-slate-700">
-              <span className="inline-flex items-center gap-1 text-amber-700">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs font-medium text-fg-muted">
+              <span className="inline-flex items-center gap-1 text-amber-500">
                 <StarIcon className="h-4 w-4" />
-                <strong className="text-slate-900">{shop.rating.toFixed(1)}</strong> (
-                {shop.reviewCount} reviews)
+                <strong className="text-fg">{shop.rating.toFixed(1)}</strong> ({shop.reviewCount}{' '}
+                reviews)
               </span>
               <span className="inline-flex items-center gap-1">
-                <MapPinIcon className="h-4 w-4 text-emerald-700" />
+                <MapPinIcon className="h-4 w-4 text-brand" />
                 {shop.distanceKm !== undefined ? `${shop.distanceKm} km away · ` : ''}
                 {shop.address}
               </span>
               <span className="inline-flex items-center gap-1">
-                <ClockIcon className="h-4 w-4 text-slate-600" />
+                <ClockIcon className="h-4 w-4" />
                 Prep {shop.prepMinutesMin}–{shop.prepMinutesMax} mins · Hours {shop.openHours}
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-white/60 bg-white/85 p-4 text-xs text-slate-700 shadow-sm backdrop-blur lg:max-w-xs">
-            <div className="font-bold uppercase tracking-wider text-emerald-800">
+          <div className="rounded-2xl border border-border bg-surface-muted p-4 text-xs text-fg-secondary lg:max-w-xs">
+            <div className="font-bold uppercase tracking-wider text-brand">
               Pickup Counter Note
             </div>
             <p className="mt-1 leading-relaxed">{shop.pickupInstructions}</p>
           </div>
         </div>
-      </section>
+      </Card>
 
-      <section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-2">
           {productCategories.map((cat) => (
             <button
@@ -218,8 +197,8 @@ export default function ShopDetailPage() {
               onClick={() => setSelectedProductCategory(cat)}
               className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 selectedProductCategory === cat
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'bg-fg text-canvas'
+                  : 'bg-surface-muted text-fg-secondary hover:text-fg'
               }`}
             >
               {cat}
@@ -229,44 +208,53 @@ export default function ShopDetailPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
             <input
               type="text"
               value={itemQuery}
               onChange={(e) => setItemQuery(e.target.value)}
               placeholder="Search items..."
-              className="rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+              className="rounded-xl border border-border-strong bg-surface-muted py-2 pl-9 pr-3 text-xs text-fg placeholder:text-fg-muted outline-none focus:border-brand focus:bg-surface"
             />
           </div>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-fg-secondary">
             <input
               type="checkbox"
               checked={inStockOnly}
               onChange={(e) => setInStockOnly(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+              className="h-4 w-4 rounded border-border-strong text-brand focus:ring-brand"
             />
             In stock only
           </label>
         </div>
-      </section>
+      </Card>
 
       {loadingProducts ? (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white"
-            />
+            <Skeleton key={idx} className="h-48 w-full rounded-2xl" />
           ))}
         </div>
       ) : products.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <h3 className="text-base font-bold text-slate-900">No matching products</h3>
-          <p className="mt-1 text-sm text-slate-600">
-            Try clearing the item search or category filter.
-          </p>
-        </div>
+        <EmptyState
+          icon={<SearchIcon className="h-5 w-5" />}
+          title="No matching products"
+          description="Try clearing the item search or category filter."
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setSelectedProductCategory('All');
+                setItemQuery('');
+                setInStockOnly(false);
+              }}
+            >
+              Show all items
+            </Button>
+          }
+        />
       ) : (
         <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {products.map((product) => (
@@ -277,9 +265,9 @@ export default function ShopDetailPage() {
 
       {currentShopCartCount > 0 && (
         <div className="fixed bottom-4 left-4 right-4 z-20 mx-auto max-w-3xl">
-          <div className="flex items-center justify-between gap-4 rounded-2xl border border-emerald-700 bg-slate-900 px-5 py-3.5 text-white shadow-xl">
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-brand/40 bg-elevated px-5 py-3.5 text-fg shadow-elevated">
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-slate-950">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-white">
                 <ShoppingBagIcon className="h-4 w-4" />
               </span>
               <div>
@@ -287,18 +275,14 @@ export default function ShopDetailPage() {
                   {currentShopCartCount} {currentShopCartCount === 1 ? 'item' : 'items'} in pickup
                   cart
                 </div>
-                <div className="text-xs text-slate-300">
+                <div className="text-xs text-fg-muted">
                   Subtotal {formatPriceMinor(cartSubtotalMinor)} · Select pickup slot
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={openCart}
-              className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
-            >
+            <Button size="sm" onClick={openCart} data-testid="floating-cart-btn">
               Choose Pickup Time →
-            </button>
+            </Button>
           </div>
         </div>
       )}

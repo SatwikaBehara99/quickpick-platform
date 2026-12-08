@@ -2,8 +2,11 @@
 
 import { ProductSummary, ShopSummary } from '@quickpick/shared-types';
 import React from 'react';
-import { formatPriceMinor } from '@/data/demo-customer-data';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { formatPriceMinor } from '@/data/demo-customer-data';
 
 interface ProductCardProps {
   product: ProductSummary;
@@ -17,66 +20,52 @@ export function ProductCard({ product, shop }: ProductCardProps) {
   const lowStock = inStock && product.stockCount <= 4;
 
   return (
-    <div
-      className={`flex flex-col justify-between rounded-2xl border bg-white p-5 transition ${
-        inStock
-          ? 'border-slate-200 shadow-sm hover:border-slate-300'
-          : 'border-slate-200/70 bg-slate-50/70 opacity-75'
+    <Card
+      className={`flex flex-col justify-between p-5 ${
+        inStock ? 'hover:border-border-strong' : 'opacity-70'
       }`}
     >
       <div>
         <div className="flex items-start justify-between gap-2">
-          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-            {product.category}
-          </span>
+          <Badge variant="neutral">{product.category}</Badge>
           {!inStock ? (
-            <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
-              Out of stock
-            </span>
+            <Badge variant="danger">Out of stock</Badge>
           ) : lowStock ? (
-            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-              Only {product.stockCount} left
-            </span>
+            <Badge variant="warning">Only {product.stockCount} left</Badge>
           ) : (
-            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-              In stock ({product.stockCount})
-            </span>
+            <Badge variant="success">In stock ({product.stockCount})</Badge>
           )}
         </div>
 
-        <h3 className="mt-3 text-base font-bold text-slate-900">{product.name}</h3>
+        <h3 className="mt-3 text-base font-bold text-fg">{product.name}</h3>
         {product.description && (
-          <p className="mt-1 text-sm leading-relaxed text-slate-600">{product.description}</p>
+          <p className="mt-1 text-sm leading-relaxed text-fg-secondary">{product.description}</p>
         )}
       </div>
 
-      <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+      <div className="mt-5 flex items-center justify-between border-t border-border pt-4">
         <div>
-          <div className="text-base font-bold text-slate-900">
+          <div className="text-base font-bold text-fg">
             {formatPriceMinor(product.priceMinor, product.currency)}
           </div>
-          <div className="text-xs text-slate-500">{product.unitLabel}</div>
+          <div className="text-xs text-fg-muted">{product.unitLabel}</div>
         </div>
 
         {!inStock ? (
-          <button
-            type="button"
-            disabled
-            className="cursor-not-allowed rounded-xl bg-slate-200 px-4 py-2 text-xs font-semibold text-slate-500"
-          >
+          <Button variant="outline" size="sm" disabled>
             Unavailable
-          </button>
+          </Button>
         ) : cartItem ? (
-          <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-1">
+          <div className="inline-flex items-center gap-2 rounded-xl border border-brand/30 bg-brand-soft p-1">
             <button
               type="button"
               onClick={() => updateItemQuantity(product.id, -1)}
               aria-label={`Decrease ${product.name} quantity`}
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-sm font-bold text-slate-800 shadow-sm hover:bg-slate-50"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface text-sm font-bold text-fg shadow-sm transition hover:bg-surface-muted"
             >
               −
             </button>
-            <span className="min-w-[1.25rem] text-center text-sm font-bold text-emerald-900">
+            <span className="min-w-[1.25rem] text-center text-sm font-bold text-brand-soft-fg">
               {cartItem.quantity}
             </span>
             <button
@@ -84,21 +73,22 @@ export function ProductCard({ product, shop }: ProductCardProps) {
               onClick={() => updateItemQuantity(product.id, 1)}
               disabled={cartItem.quantity >= product.stockCount}
               aria-label={`Increase ${product.name} quantity`}
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white shadow-sm transition hover:bg-brand-hover disabled:opacity-40"
             >
               +
             </button>
           </div>
         ) : (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid={`add-product-${product.id}`}
             onClick={() => addToCart(product, shop)}
-            className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
           >
             + Add to pickup
-          </button>
+          </Button>
         )}
       </div>
-    </div>
+    </Card>
   );
 }
