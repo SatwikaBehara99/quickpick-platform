@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  MERCHANT
+  ADMIN
+}
+
+enum ShopStatus {
+  PENDING_APPROVAL
+  APPROVED
+  SUSPENDED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY_FOR_PICKUP
+  PICKED_UP
+  CANCELLED
+  REJECTED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         UserRole @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shops  Shop[]  @relation("MerchantShops")
+  orders Order[] @relation("CustomerOrders")
+
+  @@index([role])
+}
+
+model Shop {
+  id          String     @id @default(cuid())
+  ownerId     String
+  name        String
+  category    String
+  description String?
+  address     String
+  latitude    Float
+  longitude   Float
+  status      ShopStatus @default(PENDING_APPROVAL)
+  isOpen      Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  owner    User      @relation("MerchantShops", fields: [ownerId], references: [id], onDelete: Restrict)
+  products Product[]
+  orders   Order[]
+
+  @@index([ownerId])
+  @@index([status, isOpen])
+  @@index([latitude, longitude])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  shopId      String
+  name        String
+  description String?
+  priceMinor  Int
+  currency    String   @default("INR")
+  stockCount  Int      @default(0)
+  isAvailable Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shop       Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@index([shopId, isAvailable])
+}
+
+model Order {
+  id                String      @id @default(cuid())
+  orderNumber       String      @unique
+  customerId        String
+  shopId            String
+  status            OrderStatus @default(PENDING)
+  pickupCode        String
+  pickupWindowStart DateTime
+  pickupWindowEnd   DateTime
+  totalMinor        Int
+  notes             String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  customer User        @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  shop     Shop        @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  items    OrderItem[]
+
+  @@index([customerId, createdAt])
+  @@index([shopId, status, createdAt])
+  @@index([pickupCode])
+}
+
+model OrderItem {
+  id                  String @id @default(cuid())
+  orderId             String
+  productId           String
+  productNameSnapshot String
+  unitPriceMinor      Int
+  quantity            Int
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+}
