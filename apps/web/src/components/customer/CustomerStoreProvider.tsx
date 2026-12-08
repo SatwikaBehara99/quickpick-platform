@@ -34,6 +34,7 @@ interface ShopConflictPrompt {
 }
 
 const TOKEN_STORAGE_KEY = 'quickpick_access_token';
+const RECENT_SEARCHES_KEY = 'quickpick_recent_searches';
 
 interface CustomerStoreContextValue {
   cities: CitySummary[];
@@ -46,6 +47,9 @@ interface CustomerStoreContextValue {
   geoState: GeolocationState;
   geoMessage: string | null;
   requestDeviceLocation: () => void;
+  recentSearches: string[];
+  addRecentSearch: (query: string) => void;
+  clearRecentSearches: () => void;
   authUser: UserSummary | null;
   authToken: string | null;
   authLoading: boolean;
@@ -69,6 +73,7 @@ interface CustomerStoreContextValue {
   dismissShopConflict: () => void;
   selectedPickupSlot: PickupSlot;
   setSelectedPickupSlot: (slot: PickupSlot) => void;
+  selectPickupSlotById: (slotId: string) => void;
   pickupNotes: string;
   setPickupNotes: (notes: string) => void;
   lastCreatedOrder: OrderSummary | null;
@@ -88,6 +93,8 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   );
   const [geoState, setGeoState] = useState<GeolocationState>('idle');
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
+
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<UserSummary | null>(null);
@@ -126,6 +133,21 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   }, [loadCities]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          setRecentSearches(parsed.filter((item): item is string => typeof item === 'string'));
+        }
+      }
+    } catch {
+      // ignore invalid storage
+    }
+  }, []);
+
+  useEffect(() => {
     const storedToken =
       typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
     if (!storedToken) {
@@ -146,6 +168,28 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
       });
   }, []);
 
+  const addRecentSearch = useCallback((query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setRecentSearches((prev) => {
+      const next = [trimmed, ...prev.filter((q) => q.toLowerCase() !== trimmed.toLowerCase())].slice(
+        0,
+        5,
+      );
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+      }
+      return next;
+    });
+  }, []);
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(RECENT_SEARCHES_KEY);
+    }
+  }, []);
+
   const selectedCity = useMemo(
     () => cities.find((c) => c.id === selectedCityId) ?? cities[0] ?? null,
     [cities, selectedCityId],
@@ -158,7 +202,7 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
         setSelectedCityId(found.id);
         setDeviceCoords(null);
         setGeoState('idle');
-        setGeoMessage(`Showing nearby shops in ${found.name}.`);
+        setGeoMessage(`Centered on ${found.name}`);
       }
     },
     [cities],
@@ -167,12 +211,12 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   const requestDeviceLocation = useCallback(() => {
     if (typeof window === 'undefined' || !('geolocation' in navigator)) {
       setGeoState('unsupported');
-      setGeoMessage('Device geolocation is unavailable in this browser. Using selected city center.');
+      setGeoMessage('Device geolocation unavailable; using selected city.');
       return;
     }
 
     setGeoState('locating');
-    setGeoMessage('Requesting device location permission...');
+    setGeoMessage('Locating device...');
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
@@ -182,16 +226,12 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
         });
         setGeoState('granted');
         setGeoMessage(
-          `Using live device coordinates (${position.coords.latitude.toFixed(3)}, ${position.coords.longitude.toFixed(3)}).`,
+          `Using live location (${position.coords.latitude.toFixed(2)}, ${position.coords.longitude.toFixed(2)})`,
         );
       },
       () => {
         setGeoState('denied');
-        setGeoMessage(
-          `Location permission was declined. Showing distances from ${
-            selectedCity?.name ?? 'city'
-          } center.`,
-        );
+        setGeoMessage(`Using ${selectedCity?.name ?? 'city'} center`);
       },
       { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 },
     );
@@ -320,6 +360,11 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     setCartItems([]);
   }, []);
 
+  const selectPickupSlotById = useCallback((slotId: string) => {
+    const slot = PICKUP_SLOTS.find((s) => s.id === slotId);
+    if (slot) setSelectedPickupSlot(slot);
+  }, []);
+
   const submitPreOrder = useCallback(async (): Promise<OrderSummary> => {
     if (!authToken) {
       throw new Error('Please sign in with a customer account to place a pre-order.');
@@ -358,6 +403,9 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     geoState,
     geoMessage,
     requestDeviceLocation,
+    recentSearches,
+    addRecentSearch,
+    clearRecentSearches,
     authUser,
     authToken,
     authLoading,
@@ -381,6 +429,7 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     dismissShopConflict,
     selectedPickupSlot,
     setSelectedPickupSlot,
+    selectPickupSlotById,
     pickupNotes,
     setPickupNotes,
     lastCreatedOrder,

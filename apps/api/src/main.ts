@@ -9,7 +9,7 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
 
   const corsOrigins = configService
-    .get<string>('CORS_ORIGINS', 'http://localhost:3000')
+    .get<string>('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
