@@ -1,72 +1,26 @@
-import { ValidationPipe } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { NextFunction, Request, Response } from 'express';
+import { configureApp } from './app.bootstrap';
 import { AppModule } from './app.module';
-import { createSensitiveRateLimiter } from './common/middleware/rate-limit.middleware';
+import { StructuredLogger } from './common/logging/structured-logger';
+import { isDevOrTestEnv } from './config/security.config';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  const configService = app.get(ConfigService);
-
-  const expressInstance = app.getHttpAdapter().getInstance() as {
-    disable?: (setting: string) => void;
-  };
-  expressInstance.disable?.('x-powered-by');
-
-  app.use((_req: Request, res: Response, next: NextFunction) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=()');
-    next();
+  const isLocal = isDevOrTestEnv(process.env.NODE_ENV);
+  const app = await NestFactory.create(AppModule, {
+    ...(isLocal ? {} : { logger: new StructuredLogger(true) }),
   });
 
-  const rateLimitMax = Number(configService.get<string>('RATE_LIMIT_MAX', '60'));
-  const rateLimitWindowMs = Number(configService.get<string>('RATE_LIMIT_WINDOW_MS', '60000'));
-  app.use(
-    createSensitiveRateLimiter({
-      maxRequests: Number.isFinite(rateLimitMax) && rateLimitMax > 0 ? rateLimitMax : 60,
-      windowMs: Number.isFinite(rateLimitWindowMs) && rateLimitWindowMs >= 1000 ? rateLimitWindowMs : 60000,
-    }),
-  );
-
-  const corsOrigins = configService
-    .get<string>('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
-  app.enableCors({
-    origin: corsOrigins,
-    credentials: true,
-  });
-
-  app.setGlobalPrefix('api');
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
-
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Quick Pick API')
-    .setDescription(
-      'Modular Monolith REST API for Quick Pick local-shop pre-orders and express pickup.',
-    )
-    .setVersion('0.1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document);
-
-  const port = configService.get<number>('PORT', 4000);
+  const { port, swaggerEnabled, trustProxyHops } = configureApp(app);
   await app.listen(port);
-  console.log(`Quick Pick API listening on http://localhost:${port}/api`);
-  console.log(`Swagger docs available at http://localhost:${port}/api/docs`);
+
+  const startupLogger = new Logger('Bootstrap');
+  startupLogger.log(
+    `Quick Pick API listening on http://localhost:${port}/api (trustProxy=${trustProxyHops}, swagger=${swaggerEnabled})`,
+  );
+  if (swaggerEnabled) {
+    startupLogger.log(`Swagger docs available at http://localhost:${port}/api/docs`);
+  }
 }
 
 void bootstrap();

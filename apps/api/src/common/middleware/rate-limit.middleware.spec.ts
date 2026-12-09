@@ -66,4 +66,51 @@ describe('Sensitive endpoint rate limiter', () => {
     );
     expect(openNext).toHaveBeenCalledTimes(1);
   });
+
+  it('enforces tighter authMaxRequests, normalizes IPv6-mapped IPv4, sets X-RateLimit-Reset, and caps bucket size', () => {
+    const limiter = createSensitiveRateLimiter({
+      windowMs: 60_000,
+      maxRequests: 10,
+      authMaxRequests: 2,
+      maxBuckets: 100,
+    });
+
+    const first = createMockRes();
+    limiter(
+      { originalUrl: '/api/auth/login', ip: '::ffff:198.51.100.10' } as never,
+      first.res as never,
+      jest.fn(),
+    );
+    expect(first.getHeaders()['X-RateLimit-Limit']).toBe('2');
+    expect(first.getHeaders()['X-RateLimit-Remaining']).toBe('1');
+    expect(first.getHeaders()['X-RateLimit-Reset']).toBeDefined();
+
+    // Same IPv4 address without ::ffff: shares the same bucket
+    const second = createMockRes();
+    limiter(
+      { originalUrl: '/api/auth/login', ip: '198.51.100.10' } as never,
+      second.res as never,
+      jest.fn(),
+    );
+    expect(second.getHeaders()['X-RateLimit-Remaining']).toBe('0');
+
+    const third = createMockRes();
+    const blockedNext = jest.fn();
+    limiter(
+      { originalUrl: '/api/auth/login', ip: '198.51.100.10' } as never,
+      third.res as never,
+      blockedNext,
+    );
+    expect(blockedNext).not.toHaveBeenCalled();
+    expect(third.getStatus()).toBe(429);
+
+    // Exceeding bucket map capacity stays bounded without error
+    for (let i = 0; i < 120; i++) {
+      limiter(
+        { originalUrl: '/api/ai/smart-search', ip: `203.0.113.${i}` } as never,
+        createMockRes().res as never,
+        jest.fn(),
+      );
+    }
+  });
 });

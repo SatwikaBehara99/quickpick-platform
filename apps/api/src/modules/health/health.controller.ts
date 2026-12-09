@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, HttpException, HttpStatus } from '@nestjs/common';
 import { HealthResponse } from '@quickpick/shared-types';
 import { PrismaService } from '../../database/prisma.service';
 
@@ -23,11 +23,17 @@ export class HealthController {
       }
     }
 
-    return {
+    const payload: HealthResponse & { database: string } = {
       status: database === 'connected' ? 'ok' : 'degraded',
       service: 'quickpick-api',
       database,
       timestamp: new Date().toISOString(),
     };
+
+    if (database !== 'connected') {
+      throw new HttpException(payload, HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    return payload;
   }
 }
