@@ -8,6 +8,13 @@ export enum ShopStatus {
   PENDING_APPROVAL = 'PENDING_APPROVAL',
   APPROVED = 'APPROVED',
   SUSPENDED = 'SUSPENDED',
+  REJECTED = 'REJECTED',
+}
+
+export enum ProductModerationStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
 }
 
 export enum OrderStatus {
@@ -34,6 +41,7 @@ export interface UserSummary {
   email: string;
   fullName: string;
   role: UserRole;
+  isActive?: boolean;
   createdAt: string;
 }
 
@@ -52,6 +60,7 @@ export interface ProductSummary {
   currency: string;
   stockCount: number;
   isAvailable: boolean;
+  moderationStatus?: ProductModerationStatus;
   unitLabel: string;
   badge: string | null;
   imageUrl?: string | null;
@@ -125,6 +134,130 @@ export interface MerchantDashboardSummary {
   cancelledOrRejectedOrders: number;
   todayOrdersCount: number;
   todaySalesMinor: number;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface AdminOverviewMetrics {
+  totalCustomers: number;
+  totalMerchants: number;
+  totalUsers: number;
+  activeUsers: number;
+  suspendedUsers: number;
+  totalShops: number;
+  pendingShops: number;
+  approvedShops: number;
+  suspendedShops: number;
+  rejectedShops: number;
+  totalProducts: number;
+  approvedProducts: number;
+  rejectedProducts: number;
+  pendingProducts: number;
+  disabledProducts: number;
+  totalOrders: number;
+  todayOrdersCount: number;
+  activeOrdersCount: number;
+  completedOrdersCount: number;
+  cancelledOrRejectedOrdersCount: number;
+  platformOrderTotalMinor: number;
+  pickedUpOrderTotalMinor: number;
+  todayOrderTotalMinor: number;
+  paymentModel: 'PAY_AT_PICKUP';
+}
+
+export interface AdminShopRecord extends ShopSummary {
+  ownerName: string;
+  ownerEmail: string;
+  ownerIsActive: boolean;
+  cityName: string;
+  productCount: number;
+  orderCount: number;
+}
+
+export interface AdminShopDetail extends AdminShopRecord {
+  recentOrders: Array<{
+    id: string;
+    orderNumber: string;
+    customerName: string;
+    status: OrderStatus;
+    totalMinor: number;
+    createdAt: string;
+  }>;
+}
+
+export interface AdminUserRecord extends UserSummary {
+  isActive: boolean;
+  shopCount: number;
+  orderCount: number;
+}
+
+export interface AdminUserDetail extends AdminUserRecord {
+  shops: Array<{
+    id: string;
+    name: string;
+    category: string;
+    status: ShopStatus;
+    isOpen: boolean;
+  }>;
+  recentOrders: Array<{
+    id: string;
+    orderNumber: string;
+    shopName: string;
+    status: OrderStatus;
+    totalMinor: number;
+    createdAt: string;
+  }>;
+}
+
+export interface AdminOrderRecord extends OrderSummary {
+  shopStatus?: ShopStatus;
+}
+
+export interface AdminProductRecord extends ProductSummary {
+  moderationStatus: ProductModerationStatus;
+  shopName: string;
+  shopStatus: ShopStatus;
+  merchantName: string;
+  merchantEmail: string;
+  createdAt: string;
+}
+
+export interface AdminAnalyticsData {
+  ordersOverTime: Array<{
+    date: string;
+    label: string;
+    orders: number;
+    completedOrders: number;
+    orderTotalMinor: number;
+  }>;
+  statusDistribution: Array<{
+    status: OrderStatus;
+    count: number;
+  }>;
+  shopPerformance: Array<{
+    shopId: string;
+    shopName: string;
+    category: string;
+    status: ShopStatus;
+    totalOrders: number;
+    completedOrders: number;
+    orderTotalMinor: number;
+    pickedUpTotalMinor: number;
+  }>;
+  topProducts: Array<{
+    productId: string;
+    productName: string;
+    shopName: string;
+    unitsOrdered: number;
+    grossOrderTotalMinor: number;
+  }>;
+  totalsNote: string;
 }
 
 export interface HealthResponse {

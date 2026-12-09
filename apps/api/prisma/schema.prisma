@@ -17,6 +17,13 @@ enum ShopStatus {
   PENDING_APPROVAL
   APPROVED
   SUSPENDED
+  REJECTED
+}
+
+enum ProductModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum OrderStatus {
@@ -48,13 +55,14 @@ model User {
   passwordHash String
   fullName     String
   role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   shops  Shop[]  @relation("MerchantShops")
   orders Order[] @relation("CustomerOrders")
 
-  @@index([role])
+  @@index([role, isActive])
 }
 
 model Shop {
@@ -94,25 +102,27 @@ model Shop {
 }
 
 model Product {
-  id          String   @id @default(cuid())
-  shopId      String
-  name        String
-  category    String   @default("General")
-  description String?
-  priceMinor  Int
-  currency    String   @default("INR")
-  stockCount  Int      @default(0)
-  isAvailable Boolean  @default(true)
-  unitLabel   String   @default("1 unit")
-  badge       String?
-  imageUrl    String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String                  @id @default(cuid())
+  shopId           String
+  name             String
+  category         String                  @default("General")
+  description      String?
+  priceMinor       Int
+  currency         String                  @default("INR")
+  stockCount       Int                     @default(0)
+  isAvailable      Boolean                 @default(true)
+  moderationStatus ProductModerationStatus @default(APPROVED)
+  unitLabel        String                  @default("1 unit")
+  badge            String?
+  imageUrl         String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
 
   shop       Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
   orderItems OrderItem[]
 
   @@index([shopId, isAvailable])
+  @@index([moderationStatus, isAvailable])
   @@index([category])
 }
 

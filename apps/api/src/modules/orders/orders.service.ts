@@ -9,6 +9,7 @@ import {
   MerchantDashboardSummary,
   OrderStatus,
   OrderSummary,
+  ProductModerationStatus,
   ShopStatus,
   UserRole,
 } from '@quickpick/shared-types';
@@ -45,8 +46,13 @@ export class OrdersService {
 
     const createdOrder = await this.prisma.$transaction(async (tx) => {
       const shop = await tx.shop.findUnique({ where: { id: dto.shopId } });
-      if (!shop || shop.status !== ShopStatus.APPROVED) {
-        throw new NotFoundException('Approved shop not found.');
+      if (!shop) {
+        throw new NotFoundException('Shop not found.');
+      }
+      if (shop.status !== ShopStatus.APPROVED) {
+        throw new BadRequestException(
+          `This shop is currently ${shop.status.toLowerCase()} and cannot accept new pre-orders.`,
+        );
       }
       if (!shop.isOpen) {
         throw new BadRequestException(
@@ -76,6 +82,15 @@ export class OrdersService {
       }> = [];
 
       for (const product of products) {
+        const moderation = (product as { moderationStatus?: string }).moderationStatus;
+        if (
+          moderation === ProductModerationStatus.PENDING ||
+          moderation === ProductModerationStatus.REJECTED
+        ) {
+          throw new BadRequestException(
+            `Product "${product.name}" is not approved for pre-order.`,
+          );
+        }
         const requestedQty = mergedQuantities.get(product.id) ?? 0;
         if (!product.isAvailable || product.stockCount < requestedQty) {
           throw new ConflictException(

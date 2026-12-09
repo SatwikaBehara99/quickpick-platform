@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -65,6 +66,11 @@ export class AuthService {
     if (!passwordMatches) {
       throw new UnauthorizedException('Invalid email or password.');
     }
+    if (existing.isActive === false) {
+      throw new ForbiddenException(
+        'Your account has been suspended. Please contact a Quick Pick administrator.',
+      );
+    }
 
     const user = this.toUserSummary(existing);
     const accessToken = await this.signToken(user);
@@ -75,6 +81,9 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found.');
+    }
+    if (user.isActive === false) {
+      throw new ForbiddenException('Your account has been suspended.');
     }
     return this.toUserSummary(user);
   }
@@ -92,6 +101,7 @@ export class AuthService {
     email: string;
     fullName: string;
     role: string;
+    isActive?: boolean;
     createdAt: Date;
   }): UserSummary {
     return {
@@ -99,6 +109,7 @@ export class AuthService {
       email: user.email,
       fullName: user.fullName,
       role: user.role as UserRole,
+      isActive: user.isActive ?? true,
       createdAt: user.createdAt.toISOString(),
     };
   }

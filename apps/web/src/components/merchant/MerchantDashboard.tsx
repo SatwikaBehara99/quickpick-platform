@@ -4,6 +4,7 @@ import {
   MerchantDashboardSummary,
   OrderStatus,
   OrderSummary,
+  ProductModerationStatus,
   ProductSummary,
   ShopSummary,
 } from '@quickpick/shared-types';
@@ -832,6 +833,20 @@ export function MerchantDashboard() {
                                   ? 'Out of stock'
                                   : `Stock: ${product.stockCount}`}
                             </Badge>
+                            {product.moderationStatus &&
+                              product.moderationStatus !== ProductModerationStatus.APPROVED && (
+                                <Badge
+                                  variant={
+                                    product.moderationStatus === ProductModerationStatus.REJECTED
+                                      ? 'danger'
+                                      : 'warning'
+                                  }
+                                >
+                                  {product.moderationStatus === ProductModerationStatus.REJECTED
+                                    ? 'Rejected by Admin'
+                                    : 'Pending Review'}
+                                </Badge>
+                              )}
                           </div>
                           <h3 className="text-base font-bold text-fg">{product.name}</h3>
                           {product.description && (

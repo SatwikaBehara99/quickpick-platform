@@ -130,3 +130,35 @@ export function StoreIcon({ className = 'h-4 w-4' }: IconProps) {
     </svg>
   );
 }
+
+export function ShieldIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} className={className}>
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 3 4.5 6v5.5c0 4.9 3.2 8.9 7.5 10.5 4.3-1.6 7.5-5.6 7.5-10.5V6L12 3Z"
+      />
+      <path strokeLinecap="round" strokeLinejoin="round" d="m9.5 12 1.8 1.8 3.4-3.6" />
+    </svg>
+  );
+}
+
+export function BarChartIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} className={className}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 20h16M7 16v-5m5 5V7m5 9v-8" />
+    </svg>
+  );
+}
+
+export function UsersIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} className={className}>
+      <circle cx="9" cy="8" r="3.2" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3.5 19c.6-2.9 2.7-4.5 5.5-4.5s4.9 1.6 5.5 4.5" />
+      <circle cx="17" cy="9" r="2.4" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 14.5c2 .4 3.4 1.8 4 4" />
+    </svg>
+  );
+}

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   CitySummary,
+  ProductModerationStatus,
   ProductSummary,
   ShopStatus,
   ShopSummary,
@@ -59,6 +60,7 @@ export class ShopsService {
         {
           products: {
             some: {
+              moderationStatus: ProductModerationStatus.APPROVED,
               OR: [
                 { name: { contains: search, mode: 'insensitive' } },
                 { description: { contains: search, mode: 'insensitive' } },
@@ -75,6 +77,7 @@ export class ShopsService {
       include: {
         city: true,
         products: {
+          where: { moderationStatus: ProductModerationStatus.APPROVED },
           orderBy: { name: 'asc' },
         },
       },
@@ -137,6 +140,7 @@ export class ShopsService {
       include: {
         city: true,
         products: {
+          where: { moderationStatus: ProductModerationStatus.APPROVED },
           orderBy: [{ isAvailable: 'desc' }, { name: 'asc' }],
         },
       },
@@ -275,6 +279,7 @@ export class ShopsService {
         currency: string;
         stockCount: number;
         isAvailable: boolean;
+        moderationStatus?: string;
         unitLabel: string;
         badge: string | null;
         imageUrl: string | null;
@@ -292,6 +297,9 @@ export class ShopsService {
       currency: p.currency,
       stockCount: p.stockCount,
       isAvailable: p.isAvailable,
+      moderationStatus:
+        (p.moderationStatus as ProductModerationStatus | undefined) ??
+        ProductModerationStatus.APPROVED,
       unitLabel: p.unitLabel,
       badge: p.badge,
       imageUrl: p.imageUrl,
