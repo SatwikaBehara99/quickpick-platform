@@ -1,0 +1,179 @@
+import {
+  AuthResponse,
+  MerchantDashboardSummary,
+  OrderStatus,
+  OrderSummary,
+  ProductSummary,
+  ShopSummary,
+  UserRole,
+  UserSummary,
+} from '@quickpick/shared-types';
+import { merchantEnv } from '../config/env';
+import { ValidatedProductPayload } from './format';
+
+export class MerchantApiError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number,
+  ) {
+    super(message);
+    this.name = 'MerchantApiError';
+  }
+}
+
+interface RequestOptions extends RequestInit {
+  token?: string | null;
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { token, headers, ...rest } = options;
+  const response = await fetch(`${merchantEnv.apiUrl}${path}`, {
+    ...rest,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+  });
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const errBody = (await response.json()) as { message?: string | string[] };
+      if (Array.isArray(errBody.message)) {
+        message = errBody.message.join(', ');
+      } else if (typeof errBody.message === 'string') {
+        message = errBody.message;
+      }
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new MerchantApiError(message, response.status);
+  }
+
+  return (await response.json()) as T;
+}
+
+/**
+ * Authenticates a merchant account and rejects non-MERCHANT roles immediately.
+ */
+export async function loginMerchant(email: string, password: string): Promise<AuthResponse> {
+  const auth = await request<AuthResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: email.trim(), password }),
+  });
+
+  if (auth.user.role !== UserRole.MERCHANT) {
+    throw new MerchantApiError(
+      `Access denied: signed-in account has role ${auth.user.role}. Please sign in with a Merchant account.`,
+      403,
+    );
+  }
+
+  return auth;
+}
+
+export function fetchMe(token: string): Promise<UserSummary> {
+  return request<UserSummary>('/auth/me', { token });
+}
+
+export function fetchMerchantShops(token: string): Promise<ShopSummary[]> {
+  return request<ShopSummary[]>('/shops/merchant/my', { token });
+}
+
+export function toggleMerchantShopOpen(
+  token: string,
+  shopId: string,
+  isOpen: boolean,
+): Promise<ShopSummary> {
+  return request<ShopSummary>(`/shops/${encodeURIComponent(shopId)}/open`, {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify({ isOpen }),
+  });
+}
+
+export function fetchMerchantSummary(
+  token: string,
+  shopId?: string,
+): Promise<MerchantDashboardSummary> {
+  const qs = new URLSearchParams();
+  if (shopId) qs.set('shopId', shopId);
+  const query = qs.toString();
+  return request<MerchantDashboardSummary>(
+    `/orders/merchant/summary${query ? `?${query}` : ''}`,
+    { token },
+  );
+}
+
+export function fetchMerchantOrders(
+  token: string,
+  params: { shopId?: string; status?: OrderStatus } = {},
+): Promise<OrderSummary[]> {
+  const qs = new URLSearchParams();
+  if (params.shopId) qs.set('shopId', params.shopId);
+  if (params.status) qs.set('status', params.status);
+  const query = qs.toString();
+  return request<OrderSummary[]>(
+    `/orders/merchant${query ? `?${query}` : ''}`,
+    { token },
+  );
+}
+
+export function fetchMerchantOrderById(
+  token: string,
+  orderId: string,
+): Promise<OrderSummary> {
+  return request<OrderSummary>(`/orders/${encodeURIComponent(orderId)}`, { token });
+}
+
+export function updateMerchantOrderStatus(
+  token: string,
+  orderId: string,
+  status: OrderStatus,
+): Promise<OrderSummary> {
+  return request<OrderSummary>(`/orders/${encodeURIComponent(orderId)}/status`, {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function verifyMerchantPickupCode(
+  token: string,
+  pickupCode: string,
+  shopId?: string,
+): Promise<OrderSummary> {
+  return request<OrderSummary>('/orders/merchant/verify-pickup', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({
+      pickupCode: pickupCode.trim(),
+      ...(shopId ? { shopId } : {}),
+    }),
+  });
+}
+
+export function createMerchantProduct(
+  token: string,
+  shopId: string,
+  payload: ValidatedProductPayload,
+): Promise<ProductSummary> {
+  return request<ProductSummary>(`/shops/${encodeURIComponent(shopId)}/products`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateMerchantProduct(
+  token: string,
+  productId: string,
+  payload: Partial<ValidatedProductPayload>,
+): Promise<ProductSummary> {
+  return request<ProductSummary>(`/products/${encodeURIComponent(productId)}`, {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify(payload),
+  });
+}

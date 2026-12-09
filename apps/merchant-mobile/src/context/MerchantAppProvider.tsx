@@ -1,0 +1,316 @@
+import {
+  MerchantDashboardSummary,
+  OrderStatus,
+  OrderSummary,
+  ProductSummary,
+  ShopSummary,
+  UserRole,
+  UserSummary,
+} from '@quickpick/shared-types';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createMerchantProduct,
+  fetchMe,
+  fetchMerchantOrders,
+  fetchMerchantShops,
+  fetchMerchantSummary,
+  loginMerchant,
+  toggleMerchantShopOpen,
+  updateMerchantOrderStatus,
+  updateMerchantProduct,
+  verifyMerchantPickupCode,
+} from '../lib/api';
+import { ValidatedProductPayload } from '../lib/format';
+import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
+
+const MERCHANT_TOKEN_KEY = 'quickpick_merchant_mobile_token';
+const MERCHANT_SHOP_KEY = 'quickpick_merchant_selected_shop_id';
+
+interface MerchantAppContextValue {
+  authToken: string | null;
+  authUser: UserSummary | null;
+  authLoading: boolean;
+  shops: ShopSummary[];
+  activeShop: ShopSummary | null;
+  selectedShopId: string;
+  setSelectedShopId: (shopId: string) => void;
+  summary: MerchantDashboardSummary | null;
+  orders: OrderSummary[];
+  dataLoading: boolean;
+  refreshing: boolean;
+  dataError: string | null;
+  signIn: (email: string, password: string) => Promise<UserSummary>;
+  signOut: () => Promise<void>;
+  refreshDashboard: (silent?: boolean) => Promise<void>;
+  changeOrderStatus: (orderId: string, status: OrderStatus) => Promise<OrderSummary>;
+  verifyPickupCode: (pickupCode: string) => Promise<OrderSummary>;
+  toggleShopOpen: () => Promise<ShopSummary | null>;
+  saveProduct: (
+    payload: ValidatedProductPayload,
+    editingProductId?: string,
+  ) => Promise<ProductSummary>;
+  toggleProductAvailability: (product: ProductSummary) => Promise<ProductSummary>;
+}
+
+const MerchantAppContext = createContext<MerchantAppContextValue | null>(null);
+
+export function MerchantAppProvider({ children }: { children: React.ReactNode }) {
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<UserSummary | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  const [shops, setShops] = useState<ShopSummary[]>([]);
+  const [selectedShopId, setSelectedShopIdState] = useState<string>('');
+  const setSelectedShopId = useCallback((shopId: string) => {
+    setSelectedShopIdState(shopId);
+    if (shopId) {
+      void setSecureItem(MERCHANT_SHOP_KEY, shopId);
+    }
+  }, []);
+  const [summary, setSummary] = useState<MerchantDashboardSummary | null>(null);
+  const [orders, setOrders] = useState<OrderSummary[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+
+  // Restore saved JWT session safely and enforce MERCHANT role
+  useEffect(() => {
+    let active = true;
+    async function restoreSession() {
+      try {
+        const [stored, savedShopId] = await Promise.all([
+          getSecureItem(MERCHANT_TOKEN_KEY),
+          getSecureItem(MERCHANT_SHOP_KEY),
+        ]);
+        if (savedShopId && active) {
+          setSelectedShopIdState(savedShopId);
+        }
+        if (!stored) {
+          if (active) setAuthLoading(false);
+          return;
+        }
+        const me = await fetchMe(stored);
+        if (me.role !== UserRole.MERCHANT) {
+          await removeSecureItem(MERCHANT_TOKEN_KEY);
+          if (active) {
+            setAuthToken(null);
+            setAuthUser(null);
+          }
+          return;
+        }
+        if (active) {
+          setAuthToken(stored);
+          setAuthUser(me);
+        }
+      } catch {
+        await removeSecureItem(MERCHANT_TOKEN_KEY);
+        if (active) {
+          setAuthToken(null);
+          setAuthUser(null);
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    }
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeShop = useMemo(
+    () => shops.find((s) => s.id === selectedShopId) ?? shops[0] ?? null,
+    [selectedShopId, shops],
+  );
+
+  const refreshDashboard = useCallback(
+    async (silent = false) => {
+      if (!authToken || authUser?.role !== UserRole.MERCHANT) return;
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setDataLoading(true);
+      }
+      setDataError(null);
+      try {
+        const shopList = await fetchMerchantShops(authToken);
+        setShops(shopList);
+        const targetShopId =
+          (selectedShopId && shopList.some((s) => s.id === selectedShopId)
+            ? selectedShopId
+            : shopList[0]?.id) ?? '';
+        if (targetShopId && targetShopId !== selectedShopId) {
+          setSelectedShopId(targetShopId);
+        }
+
+        const [summaryData, orderList] = await Promise.all([
+          fetchMerchantSummary(authToken, targetShopId || undefined),
+          fetchMerchantOrders(authToken, { shopId: targetShopId || undefined }),
+        ]);
+        setSummary(summaryData);
+        setOrders(orderList);
+      } catch (err) {
+        setDataError(
+          err instanceof Error ? err.message : 'Unable to sync merchant dashboard data.',
+        );
+      } finally {
+        setDataLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [authToken, authUser?.role, selectedShopId],
+  );
+
+  useEffect(() => {
+    if (authToken && authUser?.role === UserRole.MERCHANT) {
+      void refreshDashboard(false);
+    } else {
+      setShops([]);
+      setSummary(null);
+      setOrders([]);
+    }
+  }, [authToken, authUser?.role, refreshDashboard]);
+
+  const signIn = useCallback(async (email: string, password: string): Promise<UserSummary> => {
+    const auth = await loginMerchant(email, password);
+    await setSecureItem(MERCHANT_TOKEN_KEY, auth.accessToken);
+    setAuthToken(auth.accessToken);
+    setAuthUser(auth.user);
+    return auth.user;
+  }, []);
+
+  const signOut = useCallback(async () => {
+    await removeSecureItem(MERCHANT_TOKEN_KEY);
+    setAuthToken(null);
+    setAuthUser(null);
+    setShops([]);
+    setSelectedShopId('');
+    setSummary(null);
+    setOrders([]);
+    setDataError(null);
+  }, []);
+
+  const changeOrderStatus = useCallback(
+    async (orderId: string, status: OrderStatus): Promise<OrderSummary> => {
+      if (!authToken) throw new Error('Merchant authentication required.');
+      const updated = await updateMerchantOrderStatus(authToken, orderId, status);
+      await refreshDashboard(true);
+      return updated;
+    },
+    [authToken, refreshDashboard],
+  );
+
+  const verifyPickupCode = useCallback(
+    async (pickupCode: string): Promise<OrderSummary> => {
+      if (!authToken) throw new Error('Merchant authentication required.');
+      const verified = await verifyMerchantPickupCode(
+        authToken,
+        pickupCode,
+        activeShop?.id,
+      );
+      await refreshDashboard(true);
+      return verified;
+    },
+    [activeShop?.id, authToken, refreshDashboard],
+  );
+
+  const toggleShopOpen = useCallback(async (): Promise<ShopSummary | null> => {
+    if (!authToken || !activeShop) return null;
+    const updated = await toggleMerchantShopOpen(
+      authToken,
+      activeShop.id,
+      !activeShop.isOpen,
+    );
+    await refreshDashboard(true);
+    return updated;
+  }, [activeShop, authToken, refreshDashboard]);
+
+  const saveProduct = useCallback(
+    async (
+      payload: ValidatedProductPayload,
+      editingProductId?: string,
+    ): Promise<ProductSummary> => {
+      if (!authToken || !activeShop) {
+        throw new Error('Select a merchant shop first.');
+      }
+      const saved = editingProductId
+        ? await updateMerchantProduct(authToken, editingProductId, payload)
+        : await createMerchantProduct(authToken, activeShop.id, payload);
+      await refreshDashboard(true);
+      return saved;
+    },
+    [activeShop, authToken, refreshDashboard],
+  );
+
+  const toggleProductAvailability = useCallback(
+    async (product: ProductSummary): Promise<ProductSummary> => {
+      if (!authToken) throw new Error('Merchant authentication required.');
+      const updated = await updateMerchantProduct(authToken, product.id, {
+        isAvailable: !product.isAvailable,
+      });
+      await refreshDashboard(true);
+      return updated;
+    },
+    [authToken, refreshDashboard],
+  );
+
+  const value = useMemo<MerchantAppContextValue>(
+    () => ({
+      authToken,
+      authUser,
+      authLoading,
+      shops,
+      activeShop,
+      selectedShopId,
+      setSelectedShopId,
+      summary,
+      orders,
+      dataLoading,
+      refreshing,
+      dataError,
+      signIn,
+      signOut,
+      refreshDashboard,
+      changeOrderStatus,
+      verifyPickupCode,
+      toggleShopOpen,
+      saveProduct,
+      toggleProductAvailability,
+    }),
+    [
+      activeShop,
+      authLoading,
+      authToken,
+      authUser,
+      changeOrderStatus,
+      dataError,
+      dataLoading,
+      orders,
+      refreshDashboard,
+      refreshing,
+      saveProduct,
+      selectedShopId,
+      shops,
+      signIn,
+      signOut,
+      summary,
+      toggleProductAvailability,
+      toggleShopOpen,
+      verifyPickupCode,
+    ],
+  );
+
+  return (
+    <MerchantAppContext.Provider value={value}>
+      {children}
+    </MerchantAppContext.Provider>
+  );
+}
+
+export function useMerchantApp(): MerchantAppContextValue {
+  const ctx = useContext(MerchantAppContext);
+  if (!ctx) {
+    throw new Error('useMerchantApp must be used within MerchantAppProvider');
+  }
+  return ctx;
+}
