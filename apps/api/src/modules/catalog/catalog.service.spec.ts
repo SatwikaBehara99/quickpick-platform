@@ -1,4 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ProductModerationStatus } from '@quickpick/shared-types';
 import { CatalogService } from './catalog.service';
 
 describe('CatalogService', () => {
@@ -73,5 +74,17 @@ describe('CatalogService', () => {
     expect(updated.priceMinor).toBe(25000);
     expect(updated.stockCount).toBe(12);
     expect(updated.imageUrl).toBe('https://example.com/bread.jpg');
+  });
+
+  it('prevents merchant from re-enabling an admin-rejected product', async () => {
+    mockPrisma.product.findUnique.mockResolvedValue({
+      id: 'prod-rej',
+      moderationStatus: ProductModerationStatus.REJECTED,
+      shop: { ownerId: 'owner-1' },
+    });
+
+    await expect(
+      catalogService.updateProduct('prod-rej', 'owner-1', { isAvailable: true }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

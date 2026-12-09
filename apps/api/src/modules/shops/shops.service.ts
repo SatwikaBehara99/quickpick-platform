@@ -38,6 +38,7 @@ export class ShopsService {
   async listShops(query: ListShopsQueryDto): Promise<ShopSummary[]> {
     const where: Record<string, unknown> = {
       status: ShopStatus.APPROVED,
+      owner: { isActive: true },
     };
 
     if (query.cityId) {
@@ -138,6 +139,7 @@ export class ShopsService {
     const shop = await this.prisma.shop.findUnique({
       where: { id: shopId },
       include: {
+        owner: { select: { isActive: true } },
         city: true,
         products: {
           where: { moderationStatus: ProductModerationStatus.APPROVED },
@@ -146,7 +148,11 @@ export class ShopsService {
       },
     });
 
-    if (!shop || shop.status !== ShopStatus.APPROVED) {
+    if (
+      !shop ||
+      shop.status !== ShopStatus.APPROVED ||
+      (shop as { owner?: { isActive?: boolean } }).owner?.isActive === false
+    ) {
       throw new NotFoundException('Shop not found.');
     }
 

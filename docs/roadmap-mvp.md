@@ -23,9 +23,9 @@ Stand up the monorepo workspace, PostgreSQL database, shared contracts, and core
    - Initialize root `package.json` with npm workspaces (`apps/*`, `packages/*`) and `tsconfig.base.json`.
    - Create `packages/shared-types` (roles, order status enums, API response/DTO contracts) and `packages/validation`.
 2. **PostgreSQL & Prisma Setup (`apps/api`)**
-   - Configure local PostgreSQL database (`quickpick_dev`) and `.env`.
-   - Author `prisma/schema.prisma` (`User`, `Shop`, `Product`, `Order`, `OrderItem`).
-   - Run initial Prisma migration and create `prisma/seed.ts` (1 Admin, 2 Merchants with approved shops + coordinates + products, 1 Customer).
+   - Configure local PostgreSQL database (`quickpick`) with UTF-8 encoding (`PGCLIENTENCODING=UTF8` on Windows) and `.env`.
+   - Author `prisma/schema.prisma` (`City`, `User`, `Shop`, `Product`, `Order`, `OrderItem`).
+   - Run initial & additive Prisma migrations and `prisma/seed.ts` (5 cities, Admin/Merchant/Customer accounts, 6 shops, 17 products).
 3. **NestJS Core Modules**
    - `health`: `GET /health` checking API + PostgreSQL connectivity.
    - `auth` & `users`: `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, JWT + `@Roles(...)` guard.

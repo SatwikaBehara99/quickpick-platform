@@ -1,38 +1,34 @@
 # Quick Pick (`quickpick-platform`)
 
-**QuickPick — AI-powered local business pre-order and pickup platform**
+**QuickPick — AI-assisted local shop discovery and pre-order pickup platform**
 
-**Quick Pick** is a local-shop pre-order and pickup platform designed for neighborhood commerce. Customers discover nearby shops via device geolocation, browse live item availability, place pre-orders for pickup, and collect packed orders using a verifiable pickup code. Merchants manage inventory and order handoffs across web and mobile, while administrators oversee shop verification and platform operations.
+**Quick Pick** is a local-shop pre-order and pickup platform built around neighborhood retail. Customers discover nearby approved shops, use natural-language Gemini AI smart search (with deterministic local fallback), reserve in-stock items for a chosen pickup window (Pay at Pickup), and collect orders using a 6-digit pickup verification code. Merchants manage queues, fulfillment transitions, counter pickup verification, inventory, and open/closed status across both Web and Mobile. Administrators govern shop approvals, account status, product moderation, and platform analytics.
 
-> **Current Project Stage:** Initial architecture, documentation, and MVP planning complete. Application scaffolding begins upon architecture approval.
+> **Current Project Stage:** QP-02 through QP-10 platform integration implemented and verified against local PostgreSQL, NestJS API, Next.js Web, Customer Expo App, and Merchant Expo App.
 
 ---
 
 ## Applications
 
-1. **Customer Website** (`apps/web`) — Nearby shop discovery, AI-assisted search, catalog browsing, pre-order checkout, and pickup pass.
-2. **Customer Mobile App** (`apps/mobile`) — Geolocation-powered discovery, ordering, and mobile pickup code display.
-3. **Merchant Website** (`apps/web/merchant`) — Order fulfillment board, pickup code verification, and catalog management.
-4. **Merchant Mobile App** (`apps/mobile`) — On-the-floor live order queue, quick status updates, and stock availability toggles.
-5. **Admin Website** (`apps/web/admin`) — Merchant/shop approval workflow, moderation, and platform overview.
+1. **Customer Website** (`apps/web`: `/`, `/customer`, `/customer/shops/[id]`, `/customer/orders/confirmation`) — Search-first discovery, Gemini Smart Search + deterministic fallback, city/geolocation filtering, cart, pickup slot checkout, and 6-digit pickup pass.
+2. **Merchant Website** (`apps/web/merchant`) — Live order queue, order status transitions (`PENDING -> CONFIRMED -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP`), counter pickup verification, catalog CRUD, and store open/closed toggle.
+3. **Admin Console** (`apps/web/admin`) — PostgreSQL-backed overview metrics, shop approval/suspension/rejection, customer & merchant account governance, order oversight, product moderation, and pay-at-pickup analytics.
+4. **Customer Mobile App** (`apps/mobile`) — Dedicated Expo React Native customer app with search-first home, `expo-location` GPS discovery, Gemini Smart Search, shop catalogs, cart, pay-at-pickup checkout, `expo-secure-store` JWT persistence, order history, and Light/Dark themes.
+5. **Merchant Mobile App** (`apps/merchant-mobile`) — Dedicated Expo React Native partner app with strict `MERCHANT`-role login gate, multi-shop switching, daily metrics, order acceptance/preparation workflow, 6-digit pickup code verification, product/stock CRUD modal, store open/closed toggle, and Light/Dark themes.
+6. **Backend API** (`apps/api`) — NestJS Modular Monolith with Prisma ORM (`postgresql`), JWT + `@Roles(...)` RBAC, atomic stock/order transactions, Swagger OpenAPI (`/api/docs`), backend-only `@google/genai` smart search (`POST /api/ai/smart-search`), and sliding-window rate limiting on auth/pickup/AI endpoints.
 
 ---
 
 ## Confirmed Technology Stack
 
-- **Web:** Next.js + TypeScript + Tailwind CSS
-- **Mobile:** React Native + Expo + TypeScript
+- **Web:** Next.js 15 + TypeScript + Tailwind CSS
+- **Customer & Merchant Mobile:** React Native + Expo (`~52`) + Expo Router + TypeScript
 - **Backend:** NestJS + TypeScript (Modular Monolith)
-- **Database:** PostgreSQL (`17.x`, running locally without Docker for MVP)
-- **ORM:** Prisma
+- **Database:** PostgreSQL (`17.x`, native local host setup without Docker for MVP)
+- **ORM:** Prisma (`@prisma/client` `6.x`)
 - **AI:** Google Gemini API (`@google/genai`, strictly backend-only)
-- **Location:** Device Geolocation API (`navigator.geolocation` on Web, `expo-location` on Mobile)
+- **Location:** Browser `navigator.geolocation` (`apps/web`) & `expo-location` (`apps/mobile`)
 - **Version Control:** Git + GitHub
-
-### Planned Future Technologies (Post-MVP)
-- **Redis** (caching, rate limiting, real-time order pub/sub)
-- **MongoDB** (flexible catalog metadata, search telemetry, AI interaction logs)
-- **LangGraph** (multi-step agentic commerce & merchant operations workflows)
 
 ---
 
@@ -41,16 +37,17 @@
 ```text
 QuickPick/
 ├── apps/
-│   ├── api/            # NestJS Modular Monolith + Prisma + Gemini AI
-│   ├── web/            # Next.js (Customer, Merchant, Admin areas)
-│   └── mobile/         # React Native + Expo (Customer & Merchant modes)
+│   ├── api/              # NestJS Modular Monolith + Prisma + Gemini AI
+│   ├── web/              # Next.js Web (Customer, Merchant, Admin)
+│   ├── mobile/           # Expo Customer Mobile App
+│   └── merchant-mobile/  # Expo Merchant Mobile App
 ├── packages/
-│   ├── shared-types/   # Shared TypeScript DTOs, enums, and API contracts
-│   ├── validation/     # Shared validation schemas & domain constants
-│   └── config/         # Shared tsconfig / lint / formatting bases
+│   ├── shared-types/     # Shared TypeScript DTOs, enums, and API contracts
+│   ├── validation/       # Shared transition matrix & validation helpers
+│   └── config/           # Shared tsconfig bases
 ├── docs/
-│   ├── architecture.md # System architecture, module boundaries, schema blueprint
-│   └── roadmap-mvp.md  # 2–3 day MVP execution roadmap
+│   ├── architecture.md   # System architecture, module boundaries, schema
+│   └── roadmap-mvp.md    # MVP sprint progression & verification notes
 └── README.md
 ```
 
@@ -59,15 +56,17 @@ QuickPick/
 ## Documentation
 
 - [Project Architecture](docs/architecture.md)
-- [2–3 Day MVP Roadmap](docs/roadmap-mvp.md)
+- [MVP Development Roadmap](docs/roadmap-mvp.md)
 
 ---
 
 ## Environment & Security Rules
 
-- **No secrets in client apps:** `GEMINI_API_KEY`, `DATABASE_URL`, and `JWT_SECRET` live strictly in `apps/api/.env` (never in `apps/web` or `apps/mobile`).
-- **No Docker in MVP:** Services run natively against local PostgreSQL.
-- **Commit `.env.example` only:** Real `.env` files are excluded via `.gitignore`.
+- **Secrets isolation:** `DATABASE_URL`, `JWT_SECRET`, and `GEMINI_API_KEY` live exclusively in `apps/api/.env` (never in `apps/web`, `apps/mobile`, or `apps/merchant-mobile`).
+- **Template files only:** Only `.env.example` files are tracked in Git (`apps/api/.env.example`, `apps/web/.env.example`, `apps/mobile/.env.example`, `apps/merchant-mobile/.env.example`).
+- **Fail-fast production JWT secret:** In `NODE_ENV=production`, the API refuses to start if `JWT_SECRET` is missing, shorter than 16 characters, or set to a default placeholder.
+- **Unverified pickup code privacy:** Merchant order endpoints mask customer `pickupCode` as `••••••` until `PICKED_UP` is completed via counter verification.
+- **Pay-at-Pickup model:** Quick Pick currently settles payment in-store at pickup (`totalMinor` tracks reservation totals; no online payment gateway is integrated yet).
 
 ---
 
@@ -75,34 +74,83 @@ QuickPick/
 
 ### Verified Local Tooling
 - **Node.js:** `v24.21.0`
-- **npm:** `11.19.0` (Note: if PowerShell blocks `npm.ps1` due to execution policy, use `npm.cmd` / `npx.cmd` or enable `RemoteSigned` for the current user)
-- **Git:** `2.55.0`
-- **PostgreSQL:** `17.11` (installed at `C:\Program Files\PostgreSQL\17`)
+- **npm:** `11.19.0` (use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` wrappers)
+- **PostgreSQL:** `17.11` (e.g. `C:\Program Files\PostgreSQL\17`)
 
-### Database Creation (Once PostgreSQL Service is Running)
+### 1. Database Creation (Once PostgreSQL Service is Running)
 ```powershell
-# Add PostgreSQL bin to PATH or invoke psql directly:
-& "C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -c "CREATE DATABASE quickpick_dev;"
+$env:PGCLIENTENCODING = "UTF8"
+& "C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -c "CREATE DATABASE quickpick ENCODING 'UTF8';"
 ```
 
-### Planned Workspace Setup Commands (After Application Generation)
+### 2. Configure Environment Files
 ```powershell
-# 1. Initialize Git repository
-git init
-
-# 2. Install workspace dependencies
-npm.cmd install
-
-# 3. Configure backend environment
 copy apps\api\.env.example apps\api\.env
-# Fill in DATABASE_URL, JWT_SECRET, and GEMINI_API_KEY in apps\api\.env
+copy apps\web\.env.example apps\web\.env.local
+copy apps\mobile\.env.example apps\mobile\.env
+copy apps\merchant-mobile\.env.example apps\merchant-mobile\.env
+```
+Edit `apps/api/.env` to set your local PostgreSQL `DATABASE_URL`, a strong `JWT_SECRET`, and (optionally) `GEMINI_API_KEY` (`GEMINI_MODEL=gemini-3.5-flash-lite` by default; search falls back deterministically when unavailable). Ensure `CORS_ORIGINS` includes every frontend origin (e.g. `http://localhost:3000,http://127.0.0.1:3000,http://localhost:8081`).
 
-# 4. Run Prisma migrations & seed local data
+### 3. Install, Build Shared Packages, Migrate & Seed
+```powershell
+npm.cmd install
+npm.cmd run build:packages
+npm.cmd --workspace=apps/api run prisma:generate
 npm.cmd --workspace=apps/api run prisma:migrate
 npm.cmd --workspace=apps/api run prisma:seed
-
-# 5. Start development servers
-npm.cmd --workspace=apps/api run start:dev
-npm.cmd --workspace=apps/web run dev
-npm.cmd --workspace=apps/mobile run start
 ```
+
+### 4. Run Applications
+```powershell
+# Backend API (http://localhost:4000/api, Swagger: http://localhost:4000/api/docs)
+npm.cmd --workspace=apps/api run start:dev
+
+# Web App: Customer (/), Merchant (/merchant), Admin (/admin) at http://localhost:3000
+npm.cmd --workspace=apps/web run dev
+
+# Customer Mobile App (Expo)
+npm.cmd --workspace=apps/mobile run start
+
+# Merchant Mobile App (Expo)
+npm.cmd --workspace=apps/merchant-mobile run start
+```
+> **Physical-device mobile testing note:** Both mobile apps automatically derive your machine's LAN host IP from Expo `hostUri` when `EXPO_PUBLIC_API_URL` points to `localhost`, or you can set `EXPO_PUBLIC_API_URL=http://<YOUR_LAN_IP>:4000/api` directly in `apps/mobile/.env` and `apps/merchant-mobile/.env`.
+
+---
+
+## Testing & Build Commands
+
+```powershell
+# Workspace TypeScript check across all 6 workspaces
+npm.cmd run typecheck
+
+# Backend Jest unit + live PostgreSQL API integration tests
+npm.cmd --workspace=apps/api run test
+
+# Mobile Jest unit tests
+npm.cmd --workspace=apps/mobile run test
+npm.cmd --workspace=apps/merchant-mobile run test
+
+# Production builds
+npm.cmd --workspace=apps/api run build
+npm.cmd --workspace=apps/web run build
+
+# Playwright Web QA suites (against running API :4000 & Web :3000)
+npx.cmd --prefix apps/web playwright test
+
+# Expo Web production export checks
+npx.cmd --prefix apps/mobile expo export --platform web --output-dir dist
+npx.cmd --prefix apps/merchant-mobile expo export --platform web --output-dir dist
+```
+
+---
+
+## Production Deployment Prerequisites
+
+Before deploying outside local development:
+1. Run `npm.cmd --workspace=apps/api run prisma:deploy` against the target PostgreSQL instance.
+2. Set `NODE_ENV=production` and a high-entropy `JWT_SECRET` (>= 32 random chars) plus production `DATABASE_URL`, `CORS_ORIGINS`, and optional `GEMINI_API_KEY`.
+3. Terminate TLS/HTTPS at a reverse proxy or managed platform ingress.
+4. For multi-instance horizontal backend scaling, move the in-memory sliding-window rate limiter (`apps/api/src/common/middleware/rate-limit.middleware.ts`) to shared Redis storage.
+5. For Android/iOS native releases, build with EAS Build or native macOS/Linux CI toolchains (Windows hosts with restrictive Smart App Control policies can block unsigned `hermesc.exe` bytecode spawning locally).

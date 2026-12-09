@@ -45,9 +45,21 @@ export class OrdersService {
     );
 
     const createdOrder = await this.prisma.$transaction(async (tx) => {
-      const shop = await tx.shop.findUnique({ where: { id: dto.shopId } });
+      const shop = await tx.shop.findUnique({
+        where: { id: dto.shopId },
+        include: {
+          owner: {
+            select: { isActive: true },
+          },
+        },
+      });
       if (!shop) {
         throw new NotFoundException('Shop not found.');
+      }
+      if ((shop as { owner?: { isActive?: boolean } }).owner?.isActive === false) {
+        throw new BadRequestException(
+          'This shop owner account is suspended and cannot accept new pre-orders.',
+        );
       }
       if (shop.status !== ShopStatus.APPROVED) {
         throw new BadRequestException(
@@ -177,7 +189,11 @@ export class OrdersService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return orders.map((o) => this.toOrderSummary(o));
+    return orders.map((o) =>
+      this.toOrderSummary(o, {
+        maskPickupCode: o.status !== OrderStatus.PICKED_UP,
+      }),
+    );
   }
 
   async listMerchantOrders(
@@ -220,7 +236,11 @@ export class OrdersService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return orders.map((o) => this.toOrderSummary(o));
+    return orders.map((o) =>
+      this.toOrderSummary(o, {
+        maskPickupCode: o.status !== OrderStatus.PICKED_UP,
+      }),
+    );
   }
 
   async getMerchantSummary(
@@ -389,7 +409,12 @@ export class OrdersService {
       throw new ForbiddenException('You do not have access to this order.');
     }
 
-    return this.toOrderSummary(order);
+    const maskPickupCode =
+      !isOwnerCustomer &&
+      !isAdmin &&
+      order.status !== OrderStatus.PICKED_UP;
+
+    return this.toOrderSummary(order, { maskPickupCode });
   }
 
   async updateOrderStatus(
@@ -435,6 +460,16 @@ export class OrdersService {
         }
       }
 
+      const claimed = await tx.order.updateMany({
+        where: { id: orderId, status: currentStatus },
+        data: { status: dto.status },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException(
+          'Order status was already updated concurrently. Please refresh and retry.',
+        );
+      }
+
       if (
         dto.status === OrderStatus.REJECTED ||
         dto.status === OrderStatus.CANCELLED
@@ -449,9 +484,8 @@ export class OrdersService {
         }
       }
 
-      return tx.order.update({
+      const refreshed = await tx.order.findUnique({
         where: { id: orderId },
-        data: { status: dto.status },
         include: {
           customer: {
             select: {
@@ -469,9 +503,17 @@ export class OrdersService {
           items: true,
         },
       });
+
+      if (!refreshed) {
+        throw new NotFoundException('Order not found after update.');
+      }
+
+      return refreshed;
     });
 
-    return this.toOrderSummary(updated);
+    return this.toOrderSummary(updated, {
+      maskPickupCode: updated.status !== OrderStatus.PICKED_UP,
+    });
   }
 
   private async assertMerchantOwnsShop(
@@ -536,37 +578,40 @@ export class OrdersService {
     return `QP-${datePart}-${Date.now().toString().slice(-5)}`;
   }
 
-  private toOrderSummary(order: {
-    id: string;
-    orderNumber: string;
-    customerId: string;
-    shopId: string;
-    status: string;
-    pickupCode: string;
-    pickupWindowLabel: string;
-    pickupWindowStart: Date;
-    pickupWindowEnd: Date;
-    totalMinor: number;
-    notes: string | null;
-    createdAt: Date;
-    customer?: {
-      fullName: string;
-      email: string;
-    };
-    shop?: {
-      name: string;
-      address: string;
-      pickupInstructions: string;
-    };
-    items: Array<{
+  private toOrderSummary(
+    order: {
       id: string;
-      orderId: string;
-      productId: string;
-      productNameSnapshot: string;
-      unitPriceMinor: number;
-      quantity: number;
-    }>;
-  }): OrderSummary {
+      orderNumber: string;
+      customerId: string;
+      shopId: string;
+      status: string;
+      pickupCode: string;
+      pickupWindowLabel: string;
+      pickupWindowStart: Date;
+      pickupWindowEnd: Date;
+      totalMinor: number;
+      notes: string | null;
+      createdAt: Date;
+      customer?: {
+        fullName: string;
+        email: string;
+      };
+      shop?: {
+        name: string;
+        address: string;
+        pickupInstructions: string;
+      };
+      items: Array<{
+        id: string;
+        orderId: string;
+        productId: string;
+        productNameSnapshot: string;
+        unitPriceMinor: number;
+        quantity: number;
+      }>;
+    },
+    options?: { maskPickupCode?: boolean },
+  ): OrderSummary {
     return {
       id: order.id,
       orderNumber: order.orderNumber,
@@ -578,7 +623,7 @@ export class OrdersService {
       shopAddress: order.shop?.address,
       pickupInstructions: order.shop?.pickupInstructions,
       status: order.status as OrderStatus,
-      pickupCode: order.pickupCode,
+      pickupCode: options?.maskPickupCode ? '••••••' : order.pickupCode,
       pickupWindowLabel: order.pickupWindowLabel,
       pickupWindowStart: order.pickupWindowStart.toISOString(),
       pickupWindowEnd: order.pickupWindowEnd.toISOString(),

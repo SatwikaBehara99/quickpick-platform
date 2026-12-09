@@ -3,14 +3,20 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { OrderStatus, ShopStatus } from '@quickpick/shared-types';
+import { OrderStatus, ShopStatus, UserRole } from '@quickpick/shared-types';
 import { OrdersService } from './orders.service';
 
 describe('OrdersService', () => {
   let txMock: {
     shop: { findUnique: jest.Mock };
     product: { findMany: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
-    order: { findFirst: jest.Mock; findUnique: jest.Mock; create: jest.Mock; update: jest.Mock };
+    order: {
+      findFirst: jest.Mock;
+      findUnique: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      updateMany: jest.Mock;
+    };
   };
   let mockPrisma: {
     $transaction: jest.Mock;
@@ -32,6 +38,7 @@ describe('OrdersService', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
     mockPrisma = {
@@ -247,5 +254,80 @@ describe('OrdersService', () => {
         items: [{ productId: 'p1', quantity: 1 }],
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects customer order creation when shop owner is suspended', async () => {
+    txMock.shop.findUnique.mockResolvedValue({
+      id: 'shop-1',
+      status: ShopStatus.APPROVED,
+      isOpen: true,
+      owner: { isActive: false },
+    });
+
+    await expect(
+      ordersService.createOrder('cust-1', {
+        shopId: 'shop-1',
+        items: [{ productId: 'p1', quantity: 1 }],
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('masks unverified pickupCode for merchant views until PICKED_UP while keeping it visible to customer', async () => {
+    const sampleOrder = {
+      id: 'ord-masked',
+      orderNumber: 'QP-20261209-1001',
+      customerId: 'cust-1',
+      shopId: 'shop-1',
+      status: OrderStatus.READY_FOR_PICKUP,
+      pickupCode: '749201',
+      pickupWindowLabel: 'In 20 mins',
+      pickupWindowStart: new Date('2026-12-09T10:00:00Z'),
+      pickupWindowEnd: new Date('2026-12-09T10:30:00Z'),
+      totalMinor: 22000,
+      notes: null,
+      createdAt: new Date('2026-12-09T09:40:00Z'),
+      customer: { fullName: 'Customer', email: 'c@quickpick.local' },
+      shop: { ownerId: 'merch-1', name: 'Bakery', address: '100ft', pickupInstructions: 'Counter' },
+      items: [],
+    };
+    mockPrisma.order.findMany.mockResolvedValue([sampleOrder]);
+    (mockPrisma.order as unknown as { findUnique?: jest.Mock }).findUnique = jest
+      .fn()
+      .mockResolvedValue(sampleOrder);
+
+    const merchList = await ordersService.listMerchantOrders('merch-1');
+    expect(merchList[0]?.pickupCode).toBe('••••••');
+
+    const merchDetail = await ordersService.getOrderById('ord-masked', {
+      userId: 'merch-1',
+      email: 'm@quickpick.local',
+      role: UserRole.MERCHANT,
+    });
+    expect(merchDetail.pickupCode).toBe('••••••');
+
+    const custDetail = await ordersService.getOrderById('ord-masked', {
+      userId: 'cust-1',
+      email: 'c@quickpick.local',
+      role: UserRole.CUSTOMER,
+    });
+    expect(custDetail.pickupCode).toBe('749201');
+  });
+
+  it('prevents concurrent duplicate order transitions and double stock restoration', async () => {
+    txMock.order.findUnique.mockResolvedValue({
+      id: 'ord-race',
+      status: OrderStatus.PENDING,
+      pickupCode: '123456',
+      shop: { ownerId: 'merch-1', name: 'Bakery', address: 'Rd', pickupInstructions: 'Window' },
+      items: [{ id: 'oi-1', orderId: 'ord-race', productId: 'p1', productNameSnapshot: 'Loaf', unitPriceMinor: 10000, quantity: 2 }],
+    });
+    txMock.order.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      ordersService.updateOrderStatus('ord-race', 'merch-1', {
+        status: OrderStatus.REJECTED,
+      }),
+    ).rejects.toThrow(ConflictException);
+    expect(txMock.product.update).not.toHaveBeenCalled();
   });
 });

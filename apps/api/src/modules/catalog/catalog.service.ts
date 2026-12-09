@@ -22,8 +22,15 @@ export class CatalogService {
     shopId: string,
     query: ListProductsQueryDto,
   ): Promise<ProductSummary[]> {
-    const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
-    if (!shop || shop.status !== ShopStatus.APPROVED) {
+    const shop = await this.prisma.shop.findUnique({
+      where: { id: shopId },
+      include: { owner: { select: { isActive: true } } },
+    });
+    if (
+      !shop ||
+      shop.status !== ShopStatus.APPROVED ||
+      (shop as { owner?: { isActive?: boolean } }).owner?.isActive === false
+    ) {
       throw new NotFoundException('Shop not found.');
     }
 
@@ -149,6 +156,15 @@ export class CatalogService {
     }
     if (existing.shop.ownerId !== ownerId) {
       throw new ForbiddenException('You do not own this product.');
+    }
+    if (
+      (existing as { moderationStatus?: ProductModerationStatus }).moderationStatus ===
+        ProductModerationStatus.REJECTED &&
+      dto.isAvailable === true
+    ) {
+      throw new ForbiddenException(
+        'Rejected products cannot be re-enabled by the merchant.',
+      );
     }
 
     const updated = await this.prisma.product.update({
