@@ -1,9 +1,12 @@
 import { PrismaClient, ShopStatus, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { assertSeedAllowed } from './bootstrap-admin.lib';
 
 const prisma = new PrismaClient();
 
 async function main() {
+  assertSeedAllowed(process.env.NODE_ENV);
+
   const passwordHash = await bcrypt.hash('QuickPick@2026', 10);
 
   const cities = [

@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@quickpick/shared-types';
+import { resolveJwtSecret } from '../../config/security.config';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
 
@@ -42,10 +43,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     try {
-      const secret = this.configService.get<string>(
-        'JWT_SECRET',
-        'local-dev-change-me',
-      );
+      const secret = resolveJwtSecret(this.configService);
       const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
         secret,
       });
