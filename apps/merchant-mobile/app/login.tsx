@@ -2,6 +2,8 @@ import { UserRole } from '@quickpick/shared-types';
 import { Redirect, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -102,6 +104,10 @@ export default function MerchantLoginScreen() {
         </Pressable>
       </View>
 
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -178,6 +184,7 @@ export default function MerchantLoginScreen() {
           </View>
         </MerchantCard>
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

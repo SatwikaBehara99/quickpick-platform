@@ -15,6 +15,7 @@ import {
   fetchMerchantShops,
   fetchMerchantSummary,
   loginMerchant,
+  MerchantApiError,
   toggleMerchantShopOpen,
   updateMerchantOrderStatus,
   updateMerchantProduct,
@@ -102,11 +103,23 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
           setAuthToken(stored);
           setAuthUser(me);
         }
-      } catch {
-        await removeSecureItem(MERCHANT_TOKEN_KEY);
-        if (active) {
-          setAuthToken(null);
-          setAuthUser(null);
+      } catch (err) {
+        // Clear stored token only on explicit auth/role rejection; preserve during offline restarts
+        if (
+          err instanceof MerchantApiError &&
+          (err.statusCode === 401 || err.statusCode === 403)
+        ) {
+          await removeSecureItem(MERCHANT_TOKEN_KEY);
+          if (active) {
+            setAuthToken(null);
+            setAuthUser(null);
+          }
+        } else if (active) {
+          setDataError(
+            err instanceof Error
+              ? err.message
+              : 'Network unavailable while restoring session.',
+          );
         }
       } finally {
         if (active) setAuthLoading(false);

@@ -36,6 +36,7 @@ import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
 import {
   MobileApiError,
   createCustomerOrder,
+  fetchCities,
   smartSearchCatalog,
 } from '../lib/api';
 
@@ -285,5 +286,23 @@ describe('Mobile API client', () => {
     ).rejects.toEqual(
       new MobileApiError('Insufficient stock for Country Sourdough Loaf', 400),
     );
+  });
+
+  it('derives LAN host IP from Expo Go exp:// linking URIs and normalizes offline/timeout failures', async () => {
+    expect(
+      resolveApiBaseUrl('http://localhost:4000/api', 'exp://192.168.1.4:8081/--/', 'android'),
+    ).toBe('http://192.168.1.4:4000/api');
+
+    const abortErr = new Error('The operation was aborted.');
+    abortErr.name = 'AbortError';
+    global.fetch = jest.fn().mockRejectedValueOnce(abortErr) as unknown as typeof fetch;
+
+    await expect(fetchCities()).rejects.toMatchObject({ statusCode: 408 });
+
+    global.fetch = jest
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Network request failed')) as unknown as typeof fetch;
+
+    await expect(fetchCities()).rejects.toMatchObject({ statusCode: 0 });
   });
 });

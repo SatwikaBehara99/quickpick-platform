@@ -20,18 +20,39 @@ export class MobileApiError extends Error {
 
 interface RequestOptions extends RequestInit {
   token?: string | null;
+  timeoutMs?: number;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { token, headers, ...rest } = options;
-  const response = await fetch(`${mobileEnv.apiUrl}${path}`, {
-    ...rest,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-  });
+  const { token, headers, timeoutMs = 12000, ...rest } = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(`${mobileEnv.apiUrl}${path}`, {
+      ...rest,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new MobileApiError(
+        `Request timed out reaching Quick Pick server (${mobileEnv.apiUrl}). Check your connection and retry.`,
+        408,
+      );
+    }
+    throw new MobileApiError(
+      `Unable to reach Quick Pick server (${mobileEnv.apiUrl}). Confirm Wi-Fi/LAN connectivity and retry.`,
+      0,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
@@ -121,6 +142,7 @@ export function smartSearchCatalog(payload: {
 }): Promise<SmartSearchResponse> {
   return request<SmartSearchResponse>('/ai/smart-search', {
     method: 'POST',
+    timeoutMs: 16000,
     body: JSON.stringify(payload),
   });
 }
