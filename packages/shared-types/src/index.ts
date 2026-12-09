@@ -260,6 +260,58 @@ export interface AdminAnalyticsData {
   totalsNote: string;
 }
 
+export type SmartSearchSource = 'gemini' | 'fallback';
+
+export interface SmartSearchIntent {
+  rawQuery: string;
+  productQuery: string;
+  keywords: string[];
+  quantity: number | null;
+  unit: string | null;
+  category: string | null;
+  cityId: string | null;
+  cityName: string | null;
+  locationPreference: string | null;
+  pickupPreference: string | null;
+  pickupSlotId: string | null;
+  openOnly: boolean;
+  confidence: number;
+  needsClarification: boolean;
+  clarificationPrompt: string | null;
+}
+
+export interface SmartSearchShopMatch {
+  shop: ShopSummary;
+  relevanceScore: number;
+  matchedProducts: ProductSummary[];
+  matchReasons: string[];
+}
+
+export interface SmartSearchProductMatch {
+  product: ProductSummary;
+  shopId: string;
+  shopName: string;
+  shopNeighborhood: string;
+  shopCityId: string;
+  shopIsOpen: boolean;
+  distanceKm?: number;
+  relevanceScore: number;
+  matchReason: string;
+}
+
+export interface SmartSearchResponse {
+  query: string;
+  source: SmartSearchSource;
+  aiAvailable: boolean;
+  notice: string | null;
+  model: string | null;
+  intent: SmartSearchIntent;
+  shops: SmartSearchShopMatch[];
+  products: SmartSearchProductMatch[];
+  totalMatchedShops: number;
+  totalMatchedProducts: number;
+}
+
 export interface HealthResponse {
   status: 'ok' | 'degraded';
   service: string;

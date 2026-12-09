@@ -632,4 +632,66 @@ describe('Quick Pick API Integration (e2e)', () => {
       .send({ isActive: true })
       .expect(200);
   });
+
+  it('executes smart-search with deterministic fallback, real PostgreSQL matching, and excludes suspended shops / rejected products', async () => {
+    // 1. Natural query matching real catalog (Country Sourdough Boule) with quantity extraction
+    const sourdoughRes = await request(app.getHttpServer())
+      .post('/api/ai/smart-search')
+      .send({ query: 'I want 2 sourdough loaf', cityId: 'bengaluru' })
+      .expect(200);
+
+    expect(sourdoughRes.body.intent.quantity).toBe(2);
+    expect(sourdoughRes.body.intent.productQuery).toContain('sourdough');
+    expect(sourdoughRes.body.products.length).toBeGreaterThanOrEqual(1);
+    const sourdoughMatch = sourdoughRes.body.products.find(
+      (p: { product: { id: string } }) => p.product.id === 'prod-hc-1',
+    );
+    expect(sourdoughMatch).toBeDefined();
+    expect(sourdoughMatch.product.priceMinor).toBe(22000);
+    // API key/secret must never appear in response payload
+    expect(JSON.stringify(sourdoughRes.body)).not.toContain('GEMINI_API_KEY');
+    expect(JSON.stringify(sourdoughRes.body)).not.toContain('AIza');
+
+    // 2. Excludes disabled product (prod-hc-4) and suspended shop / rejected product created above
+    expect(
+      sourdoughRes.body.products.some(
+        (p: { product: { id: string } }) =>
+          p.product.id === 'prod-hc-4' || p.product.id === createdAdminProductId,
+      ),
+    ).toBe(false);
+
+    if (createdAdminShopId) {
+      expect(
+        sourdoughRes.body.shops.some(
+          (s: { shop: { id: string } }) => s.shop.id === createdAdminShopId,
+        ),
+      ).toBe(false);
+    }
+
+    // 3. Explicit quantity + unit + pickup preference
+    const sweetsRes = await request(app.getHttpServer())
+      .post('/api/ai/smart-search')
+      .send({ query: 'I want 2 kg sweets for tomorrow' })
+      .expect(200);
+    expect(sweetsRes.body.intent.quantity).toBe(2);
+    expect(sweetsRes.body.intent.unit).toBe('kg');
+    expect(sweetsRes.body.intent.pickupPreference).toBe('Tomorrow');
+
+    // 4. Unlisted city never fabricates results
+    const unlistedRes = await request(app.getHttpServer())
+      .post('/api/ai/smart-search')
+      .send({ query: 'Find a bakery in Vizianagaram', cityId: 'bengaluru' })
+      .expect(200);
+    expect(unlistedRes.body.shops).toEqual([]);
+    expect(unlistedRes.body.intent.needsClarification).toBe(true);
+    expect(unlistedRes.body.intent.clarificationPrompt).toContain('Vizianagaram');
+
+    // 5. Ambiguous query requests clarification
+    const ambiguousRes = await request(app.getHttpServer())
+      .post('/api/ai/smart-search')
+      .send({ query: 'hello' })
+      .expect(200);
+    expect(ambiguousRes.body.intent.needsClarification).toBe(true);
+    expect(ambiguousRes.body.shops).toEqual([]);
+  });
 });

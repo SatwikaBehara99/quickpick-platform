@@ -99,7 +99,7 @@ export default function LandingPage() {
         <div className="flex justify-center">
           <Badge variant="brand">
             <SparklesIcon className="h-3.5 w-3.5" />
-            AI-Assisted Local Discovery · Zero Delivery Fees
+            Gemini AI Smart Discovery · Zero Delivery Fees
           </Badge>
         </div>
 

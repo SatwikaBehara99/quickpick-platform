@@ -1,19 +1,21 @@
 'use client';
 
-import { ShopSummary } from '@quickpick/shared-types';
+import { ShopSummary, SmartSearchResponse } from '@quickpick/shared-types';
+import Link from 'next/link';
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { CityAndLocationBar } from '@/components/customer/CityAndLocationBar';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { NaturalSearchBar } from '@/components/customer/NaturalSearchBar';
 import { ShopCard } from '@/components/customer/ShopCard';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { SearchIcon } from '@/components/ui/Icons';
+import { ArrowRightIcon, SearchIcon, SparklesIcon } from '@/components/ui/Icons';
 import { ShopCardSkeleton } from '@/components/ui/Skeleton';
 import { EmptyState, ErrorBanner } from '@/components/ui/StatePanels';
-import { SHOP_CATEGORIES } from '@/data/demo-customer-data';
-import { fetchShops } from '@/lib/api';
+import { formatPriceMinor, SHOP_CATEGORIES } from '@/data/demo-customer-data';
+import { fetchShops, smartSearchCatalog } from '@/lib/api';
 import {
   parseNaturalLanguageQuery,
   StructuredSearchIntent,
@@ -33,12 +35,14 @@ function CustomerDiscoveryContent() {
     SHOP_CATEGORIES.includes(initialCategory) ? initialCategory : 'All',
   );
   const [searchQuery, setSearchQuery] = useState(initialQuery);
+  const [submittedQuery, setSubmittedQuery] = useState(initialQuery.trim());
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('distance');
   const [showAllCities, setShowAllCities] = useState(false);
   const [activeIntent, setActiveIntent] = useState<StructuredSearchIntent | null>(() =>
     initialQuery.trim() ? parseNaturalLanguageQuery(initialQuery) : null,
   );
+  const [smartResult, setSmartResult] = useState<SmartSearchResponse | null>(null);
 
   const [shops, setShops] = useState<ShopSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,21 +55,20 @@ function CustomerDiscoveryContent() {
     }
     const paramQ = searchParams.get('q');
     if (paramQ) {
+      const trimmed = paramQ.trim();
       setSearchQuery(paramQ);
+      setSubmittedQuery(trimmed);
       const parsed = parseNaturalLanguageQuery(paramQ);
       setActiveIntent(parsed);
-      if (parsed.category) setSelectedCategory(parsed.category);
-      if (parsed.openOnly) setOpenNowOnly(true);
       if (parsed.pickupSlotId) selectPickupSlotById(parsed.pickupSlotId);
     }
   }, [searchParams, selectPickupSlotById]);
 
   const handleIntentSubmit = (queryText: string, intent: StructuredSearchIntent) => {
+    const trimmed = queryText.trim();
     setSearchQuery(queryText);
+    setSubmittedQuery(trimmed);
     setActiveIntent(intent);
-    if (intent.category) {
-      setSelectedCategory(intent.category);
-    }
     if (intent.openOnly) {
       setOpenNowOnly(true);
     }
@@ -74,8 +77,10 @@ function CustomerDiscoveryContent() {
   const resetAllFilters = () => {
     setSelectedCategory('All');
     setSearchQuery('');
+    setSubmittedQuery('');
     setOpenNowOnly(false);
     setActiveIntent(null);
+    setSmartResult(null);
   };
 
   const loadShops = useCallback(
@@ -83,15 +88,31 @@ function CustomerDiscoveryContent() {
       setLoading(true);
       setError(null);
       try {
-        const searchTerm = activeIntent
-          ? activeIntent.productQuery || activeIntent.keywords[0] || ''
-          : searchQuery.trim();
+        if (submittedQuery) {
+          const aiResponse = await smartSearchCatalog(
+            {
+              query: submittedQuery,
+              cityId: showAllCities ? undefined : selectedCity?.id,
+              category: selectedCategory !== 'All' ? selectedCategory : undefined,
+              openOnly: openNowOnly ? true : undefined,
+              lat: activeCoordinates?.latitude,
+              lng: activeCoordinates?.longitude,
+            },
+            signal,
+          );
+          setSmartResult(aiResponse);
+          setShops(aiResponse.shops.map((m) => m.shop));
+          if (aiResponse.intent.pickupSlotId) {
+            selectPickupSlotById(aiResponse.intent.pickupSlotId);
+          }
+          return;
+        }
 
+        setSmartResult(null);
         const data = await fetchShops(
           {
             cityId: showAllCities ? undefined : selectedCity?.id,
             category: selectedCategory,
-            search: searchTerm || undefined,
             isOpen: openNowOnly ? true : undefined,
             lat: activeCoordinates?.latitude,
             lng: activeCoordinates?.longitude,
@@ -102,6 +123,66 @@ function CustomerDiscoveryContent() {
         setShops(data);
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') return;
+        // Network/API resilient deterministic fallback when smart-search fails unexpectedly
+        if (submittedQuery) {
+          try {
+            const parsed = parseNaturalLanguageQuery(submittedQuery);
+            const fallbackTerm = parsed.productQuery || parsed.keywords[0] || '';
+            const fallbackShops = await fetchShops(
+              {
+                cityId: showAllCities ? undefined : selectedCity?.id,
+                category:
+                  selectedCategory !== 'All'
+                    ? selectedCategory
+                    : parsed.category ?? undefined,
+                search: fallbackTerm || undefined,
+                isOpen: openNowOnly ? true : undefined,
+                lat: activeCoordinates?.latitude,
+                lng: activeCoordinates?.longitude,
+                sort: sortBy,
+              },
+              signal,
+            );
+            setSmartResult({
+              query: submittedQuery,
+              source: 'fallback',
+              aiAvailable: false,
+              notice:
+                'Smart search service could not be reached — showing local deterministic catalog results.',
+              model: null,
+              intent: {
+                rawQuery: submittedQuery,
+                productQuery: parsed.productQuery,
+                keywords: parsed.keywords,
+                quantity: parsed.quantity,
+                unit: null,
+                category: parsed.category,
+                cityId: selectedCity?.id ?? null,
+                cityName: selectedCity?.name ?? null,
+                locationPreference: parsed.locationPreference,
+                pickupPreference: parsed.pickupPreference,
+                pickupSlotId: parsed.pickupSlotId,
+                openOnly: parsed.openOnly,
+                confidence: 0.7,
+                needsClarification: false,
+                clarificationPrompt: null,
+              },
+              shops: fallbackShops.map((shop) => ({
+                shop,
+                relevanceScore: 50,
+                matchedProducts: [],
+                matchReasons: ['Local catalog fallback'],
+              })),
+              products: [],
+              totalMatchedShops: fallbackShops.length,
+              totalMatchedProducts: 0,
+            });
+            setShops(fallbackShops);
+            return;
+          } catch {
+            // Fall through to ErrorBanner if even catalog endpoint is unreachable
+          }
+        }
         setError(err instanceof Error ? err.message : 'Unable to fetch nearby shops.');
       } finally {
         setLoading(false);
@@ -110,29 +191,37 @@ function CustomerDiscoveryContent() {
     [
       activeCoordinates?.latitude,
       activeCoordinates?.longitude,
-      activeIntent,
       openNowOnly,
-      searchQuery,
+      selectPickupSlotById,
       selectedCategory,
       selectedCity?.id,
+      selectedCity?.name,
       showAllCities,
       sortBy,
+      submittedQuery,
     ],
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void loadShops(controller.signal);
-    }, 150);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+    void loadShops(controller.signal);
+    return () => controller.abort();
   }, [loadShops]);
 
   const displayedShops = useMemo(() => {
+    if (smartResult) {
+      const items = [...smartResult.shops];
+      if (sortBy === 'rating') {
+        items.sort((a, b) => b.shop.rating - a.shop.rating);
+      } else if (sortBy === 'prep') {
+        items.sort((a, b) => a.shop.prepMinutesMin - b.shop.prepMinutesMin);
+      }
+      return items.map((match) => ({
+        shop: match.shop,
+        matchingProducts: match.matchedProducts,
+      }));
+    }
+
     const queryTerm = (activeIntent?.productQuery || searchQuery).trim().toLowerCase();
     return shops.map((shop) => {
       const products = shop.products ?? [];
@@ -146,7 +235,7 @@ function CustomerDiscoveryContent() {
         : [];
       return { shop, matchingProducts };
     });
-  }, [activeIntent?.productQuery, searchQuery, shops]);
+  }, [activeIntent?.productQuery, searchQuery, shops, smartResult, sortBy]);
 
   return (
     <div className="space-y-6">
@@ -155,16 +244,22 @@ function CustomerDiscoveryContent() {
           Discover Nearby Shops
         </h1>
         <p className="text-sm text-fg-secondary">
-          Search naturally or filter by category to pre-order from verified neighborhood stores.
+          Ask naturally in plain language or filter by category to pre-order from verified neighborhood stores.
         </p>
       </div>
 
       <NaturalSearchBar
         compact
         value={searchQuery}
+        loading={loading && Boolean(submittedQuery)}
+        smartResult={smartResult}
         onChange={(val) => {
           setSearchQuery(val);
-          if (!val.trim()) setActiveIntent(null);
+          if (!val.trim()) {
+            setSubmittedQuery('');
+            setActiveIntent(null);
+            setSmartResult(null);
+          }
         }}
         onSubmitQuery={handleIntentSubmit}
         onReset={resetAllFilters}
@@ -231,6 +326,56 @@ function CustomerDiscoveryContent() {
         </div>
       </Card>
 
+      {!loading && !error && smartResult && smartResult.products.length > 0 && (
+        <section className="space-y-3" data-testid="smart-matched-products">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-fg">
+              <SparklesIcon className="h-4 w-4 text-brand" />
+              Matched Products Ready to Pre-Order ({smartResult.products.length})
+            </h2>
+            <span className="text-xs text-fg-muted">Live catalog inventory</span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {smartResult.products.slice(0, 6).map((item) => (
+              <Card key={item.product.id} className="flex flex-col justify-between p-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="neutral">{item.product.category}</Badge>
+                    <Badge variant={item.product.stockCount > 0 ? 'success' : 'danger'}>
+                      {item.product.stockCount > 0
+                        ? `${item.product.stockCount} in stock`
+                        : 'Out of stock'}
+                    </Badge>
+                  </div>
+                  <h3 className="text-sm font-bold text-fg">{item.product.name}</h3>
+                  <p className="text-xs text-fg-muted">
+                    {item.shopName} · {item.shopNeighborhood}
+                    {item.distanceKm !== undefined ? ` · ${item.distanceKm.toFixed(1)} km` : ''}
+                  </p>
+                  <p className="text-[11px] font-medium text-brand-soft-fg">{item.matchReason}</p>
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
+                  <div>
+                    <span className="text-sm font-extrabold text-fg">
+                      {formatPriceMinor(item.product.priceMinor, item.product.currency)}
+                    </span>
+                    <span className="ml-1 text-[11px] text-fg-muted">
+                      · {item.product.unitLabel}
+                    </span>
+                  </div>
+                  <Link href={`/customer/shops/${item.shopId}`}>
+                    <Button variant="secondary" size="sm">
+                      Order
+                      <ArrowRightIcon className="h-3.5 w-3.5" />
+                    </Button>
+                  </Link>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+
       {loading ? (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2].map((idx) => (
@@ -248,11 +393,15 @@ function CustomerDiscoveryContent() {
           icon={<SearchIcon className="h-5 w-5" />}
           title="No matching nearby shops"
           description={
-            activeIntent?.productQuery
-              ? `No currently seeded shops in ${
-                  showAllCities ? 'all cities' : selectedCity?.name ?? 'this city'
-                } matched "${activeIntent.productQuery}". Try browsing all nearby shops or resetting filters.`
-              : 'Try disabling "Open now", switching to all cities, or clearing filters.'
+            smartResult?.intent.clarificationPrompt
+              ? smartResult.intent.clarificationPrompt
+              : (smartResult ? smartResult.intent.productQuery : activeIntent?.productQuery)
+                ? `No currently seeded shops in ${
+                    showAllCities ? 'all cities' : selectedCity?.name ?? 'this city'
+                  } matched "${
+                    smartResult ? smartResult.intent.productQuery : activeIntent?.productQuery
+                  }". Try browsing all nearby shops or resetting filters.`
+                : 'Try disabling "Open now", switching to all cities, or clearing filters.'
           }
           action={
             <>

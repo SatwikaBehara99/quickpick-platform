@@ -17,6 +17,7 @@ import {
   ProductSummary,
   ShopStatus,
   ShopSummary,
+  SmartSearchResponse,
   UserRole,
   UserSummary,
 } from '@quickpick/shared-types';
@@ -465,4 +466,22 @@ export function moderateAdminProduct(
       body: JSON.stringify(payload),
     },
   );
+}
+
+export function smartSearchCatalog(
+  payload: {
+    query: string;
+    cityId?: string;
+    category?: string;
+    openOnly?: boolean;
+    lat?: number;
+    lng?: number;
+  },
+  signal?: AbortSignal,
+): Promise<SmartSearchResponse> {
+  return request<SmartSearchResponse>('/ai/smart-search', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    signal,
+  });
 }

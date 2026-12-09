@@ -1,6 +1,6 @@
 'use client';
 
-import { ShopSummary } from '@quickpick/shared-types';
+import { ShopSummary, SmartSearchResponse } from '@quickpick/shared-types';
 import React, { useMemo, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { Badge } from '@/components/ui/Badge';
@@ -18,6 +18,8 @@ interface NaturalSearchBarProps {
   onSubmitQuery: (query: string, intent: StructuredSearchIntent) => void;
   onReset?: () => void;
   activeIntent?: StructuredSearchIntent | null;
+  smartResult?: SmartSearchResponse | null;
+  loading?: boolean;
   availableShops?: ShopSummary[];
   compact?: boolean;
 }
@@ -28,6 +30,8 @@ export function NaturalSearchBar({
   onSubmitQuery,
   onReset,
   activeIntent,
+  smartResult,
+  loading = false,
   availableShops = [],
   compact = false,
 }: NaturalSearchBarProps) {
@@ -103,9 +107,14 @@ export function NaturalSearchBar({
                 Clear
               </Button>
             )}
-            <Button type="submit" size={compact ? 'md' : 'lg'} data-testid="natural-search-submit">
+            <Button
+              type="submit"
+              disabled={loading}
+              size={compact ? 'md' : 'lg'}
+              data-testid="natural-search-submit"
+            >
               <SparklesIcon className="h-4 w-4" />
-              Search Shops
+              {loading ? 'Searching...' : 'Search Shops'}
             </Button>
           </div>
         </form>
@@ -185,29 +194,102 @@ export function NaturalSearchBar({
         ))}
       </div>
 
-      {activeIntent && (
+      {loading && (
+        <div
+          data-testid="ai-search-loading"
+          role="status"
+          className="flex items-center gap-2 rounded-2xl border border-brand/20 bg-surface-muted px-4 py-2.5 text-xs font-medium text-fg-secondary"
+        >
+          <SparklesIcon className="h-3.5 w-3.5 animate-pulse text-brand" />
+          <span>Understanding your request and matching live shop inventory...</span>
+        </div>
+      )}
+
+      {(smartResult || activeIntent) && (
         <div
           data-testid="search-intent-preview"
-          className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand/25 bg-brand-soft px-4 py-3 text-xs"
+          className="space-y-2.5 rounded-2xl border border-brand/25 bg-brand-soft px-4 py-3 text-xs"
         >
-          <span className="inline-flex items-center gap-1.5 font-semibold text-brand-soft-fg">
-            <SparklesIcon className="h-3.5 w-3.5" />
-            Query Intent (UI Preview · Gemini AI pending):
-          </span>
-          {activeIntent.productQuery && (
-            <Badge variant="brand">Item: {activeIntent.productQuery}</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-brand-soft-fg">
+              <SparklesIcon className="h-3.5 w-3.5" />
+              {smartResult
+                ? smartResult.source === 'gemini'
+                  ? 'Gemini AI Smart Intent'
+                  : 'Smart Search Intent (Fallback)'
+                : 'Query Intent'}
+            </span>
+            {smartResult && (
+              <Badge variant={smartResult.source === 'gemini' ? 'success' : 'neutral'}>
+                {smartResult.source === 'gemini'
+                  ? `Gemini${smartResult.model ? ` · ${smartResult.model}` : ''}`
+                  : 'Deterministic Fallback'}
+              </Badge>
+            )}
+            {(() => {
+              const effectiveProductQuery = smartResult
+                ? smartResult.intent.productQuery
+                : activeIntent?.productQuery;
+              const effectiveQuantity = smartResult
+                ? smartResult.intent.quantity
+                : activeIntent?.quantity;
+              const effectiveCategory = smartResult
+                ? smartResult.intent.category
+                : activeIntent?.category;
+              const effectiveLocation = smartResult
+                ? smartResult.intent.locationPreference
+                : activeIntent?.locationPreference;
+              const effectivePickup = smartResult
+                ? smartResult.intent.pickupPreference
+                : activeIntent?.pickupPreference;
+
+              return (
+                <>
+                  {effectiveProductQuery && (
+                    <Badge variant="brand">Item: {effectiveProductQuery}</Badge>
+                  )}
+                  {effectiveQuantity !== null && effectiveQuantity !== undefined && (
+                    <Badge variant="brand">
+                      Qty: {effectiveQuantity}
+                      {smartResult?.intent.unit ? ` ${smartResult.intent.unit}` : ''}
+                    </Badge>
+                  )}
+                  {effectiveCategory && (
+                    <Badge variant="brand">Category: {effectiveCategory}</Badge>
+                  )}
+                  {effectiveLocation && (
+                    <Badge variant="neutral">Location: {effectiveLocation}</Badge>
+                  )}
+                  {effectivePickup && (
+                    <Badge variant="success">Pickup: {effectivePickup}</Badge>
+                  )}
+                </>
+              );
+            })()}
+            {smartResult && (
+              <Badge variant="neutral">
+                Confidence: {Math.round(smartResult.intent.confidence * 100)}%
+              </Badge>
+            )}
+          </div>
+
+          {smartResult && !smartResult.aiAvailable && smartResult.notice && (
+            <div
+              data-testid="ai-fallback-notice"
+              className="rounded-xl border border-amber-300/60 bg-amber-50/80 px-3 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+            >
+              {smartResult.notice}
+            </div>
           )}
-          {activeIntent.quantity !== null && (
-            <Badge variant="brand">Qty: {activeIntent.quantity}</Badge>
-          )}
-          {activeIntent.category && (
-            <Badge variant="brand">Category: {activeIntent.category}</Badge>
-          )}
-          {activeIntent.locationPreference && (
-            <Badge variant="neutral">Location: {activeIntent.locationPreference}</Badge>
-          )}
-          {activeIntent.pickupPreference && (
-            <Badge variant="success">Pickup: {activeIntent.pickupPreference}</Badge>
+
+          {smartResult?.intent.needsClarification && smartResult.intent.clarificationPrompt && (
+            <div
+              data-testid="ai-clarification-box"
+              className="rounded-xl border border-border bg-surface px-3 py-2 text-[11px] text-fg-secondary"
+            >
+              <strong className="text-fg">Need clarification:</strong>{' '}
+              {smartResult.intent.clarificationPrompt}
+            </div>
           )}
         </div>
       )}
