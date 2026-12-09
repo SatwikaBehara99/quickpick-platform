@@ -1,0 +1,230 @@
+import { expect, Page, test } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const SCREENSHOT_DIR =
+  process.env.QP_SCREENSHOT_DIR ||
+  path.resolve(__dirname, '../test-results/screenshots');
+
+fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+
+async function assertNoHorizontalOverflow(page: Page, label: string) {
+  const overflow = await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      document?: { documentElement: { scrollWidth: number } };
+      innerWidth?: number;
+    };
+    if (!g.document || typeof g.innerWidth !== 'number') return false;
+    return g.document.documentElement.scrollWidth > g.innerWidth;
+  });
+  expect(overflow, `Horizontal overflow on ${label}`).toBe(false);
+}
+
+async function clickActiveThemeToggle(page: Page) {
+  const clicked = await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      document?: {
+        querySelectorAll: (sel: string) => Array<{ click: () => void }>;
+      };
+    };
+    const buttons = Array.from(
+      g.document?.querySelectorAll('[data-testid="mobile-theme-toggle"]') ?? [],
+    );
+    const active = buttons.find((btn) => {
+      let el: unknown = btn;
+      while (el && typeof el === 'object') {
+        const node = el as { style?: { pointerEvents?: string }; parentElement?: unknown };
+        if (node.style?.pointerEvents === 'none') return false;
+        el = node.parentElement;
+      }
+      return true;
+    });
+    if (!active) return false;
+    active.click();
+    return true;
+  });
+  expect(clicked, 'Active screen mobile-theme-toggle not found').toBe(true);
+}
+
+test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
+  test('full customer journey: search, Gemini/fallback, shop catalog, cart, login, checkout, pickup code, order history, themes, viewports, logout', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedResponses: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+    });
+
+    // 1. Standard phone viewport (390x844) & Light theme Home
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+
+    await expect(page.getByTestId('mobile-home-headline')).toContainText(
+      'What are you looking for today?',
+    );
+    await expect(page.getByTestId('mobile-shop-card-shop-hearth-crumb')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'home-390x844-light');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'mobile-app-home-light.png'),
+      fullPage: true,
+    });
+
+    // 2. Toggle Dark theme on Home and verify persistence after reload
+    await expect(page.getByTestId('mobile-theme-toggle').first()).toContainText('Dark');
+    await clickActiveThemeToggle(page);
+    await expect(page.getByTestId('mobile-theme-toggle').first()).toContainText('Light');
+    await page.waitForTimeout(250);
+    await assertNoHorizontalOverflow(page, 'home-390x844-dark');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'mobile-app-home-dark.png'),
+      fullPage: true,
+    });
+
+    await page.reload();
+    await expect(page.getByTestId('mobile-home-headline')).toBeVisible();
+    await expect(page.getByTestId('mobile-theme-toggle').first()).toContainText('Light');
+
+    // Switch back to Light theme for search & catalog screenshots
+    await clickActiveThemeToggle(page);
+    await expect(page.getByTestId('mobile-theme-toggle').first()).toContainText('Dark');
+
+    // 3. Submit natural-language smart search from Home -> Explore (live API + PostgreSQL)
+    await page.getByTestId('mobile-home-search-input').fill('I want 2 sourdough loaves');
+    await page.getByTestId('mobile-home-search-submit').click();
+
+    await expect(page.getByTestId('mobile-ai-intent-card')).toBeVisible();
+    await expect(page.getByTestId('mobile-ai-intent-card')).toContainText('Qty: 2');
+    await expect(page.getByTestId('mobile-matched-products')).toContainText(
+      'Country Sourdough Boule',
+    );
+    await expect(page.getByTestId('mobile-matched-products')).toContainText('₹220');
+    await expect(page.getByTestId('mobile-shop-card-shop-hearth-crumb').last()).toBeVisible();
+
+    await assertNoHorizontalOverflow(page, 'search-390x844-light');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'mobile-app-search-light.png'),
+      fullPage: true,
+    });
+
+    // 4. Compact phone viewport (360x780) + Gemini deterministic fallback verification
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.route('**/api/ai/smart-search', async (route) => {
+      const realResponse = await route.fetch();
+      const body = (await realResponse.json()) as Record<string, unknown>;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...body,
+          source: 'fallback',
+          aiAvailable: false,
+          model: null,
+          notice:
+            'AI search is temporarily unavailable. Showing reliable local catalog matches instead.',
+        }),
+      });
+    });
+
+    await page.getByTestId('mobile-explore-search-input').fill('I need fresh milk for tomorrow morning');
+    await page.getByTestId('mobile-explore-search-submit').click();
+
+    await expect(page.getByTestId('mobile-ai-intent-card')).toContainText('Deterministic Fallback');
+    await expect(page.getByTestId('mobile-ai-fallback-notice')).toContainText(
+      'Showing reliable local catalog matches instead',
+    );
+    await assertNoHorizontalOverflow(page, 'search-360x780-fallback');
+    await page.unroute('**/api/ai/smart-search');
+    await page.getByTestId('mobile-explore-clear').click();
+    await expect(page.getByTestId('mobile-shop-card-shop-hearth-crumb').last()).toBeVisible();
+
+    // 5. Browse Shop Detail -> Add product -> Increment quantity -> View Cart
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('mobile-shop-card-shop-hearth-crumb').last().click();
+
+    await expect(page.getByText('Hearth & Crumb Bakehouse').last()).toBeVisible();
+    await expect(page.getByTestId('mobile-product-prod-hc-1')).toBeVisible();
+
+    await page.getByTestId('mobile-add-product-prod-hc-1').click();
+    await expect(page.getByTestId('mobile-qty-prod-hc-1')).toHaveText('1');
+    await page.getByTestId('mobile-inc-prod-hc-1').click();
+    await expect(page.getByTestId('mobile-qty-prod-hc-1')).toHaveText('2');
+
+    await assertNoHorizontalOverflow(page, 'shop-detail-light');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'mobile-app-shop-light.png'),
+      fullPage: true,
+    });
+
+    await page.getByTestId('mobile-view-cart-btn').click();
+    await expect(page.getByTestId('mobile-cart-total')).toHaveText('₹440');
+
+    // 6. Attempt checkout signed out -> navigates to Auth -> Sign in as Customer
+    await page.getByTestId('mobile-checkout-submit').click();
+    await expect(page.getByTestId('mobile-auth-email')).toBeVisible();
+    await page.getByTestId('mobile-auth-email').fill('customer@quickpick.local');
+    await page.getByTestId('mobile-auth-password').fill('QuickPick@2026');
+    await page.getByTestId('mobile-auth-submit').click();
+
+    // 7. Back on Cart -> select Dark theme & pickup slot -> capture Cart Dark screenshot -> Submit Pay-at-Pickup order
+    await expect(page.getByTestId('mobile-checkout-submit')).toContainText('Confirm Pickup Order');
+    await page.getByTestId('mobile-slot-slot-1').click();
+    await clickActiveThemeToggle(page);
+    await page.waitForTimeout(250);
+    await assertNoHorizontalOverflow(page, 'cart-390x844-dark');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'mobile-app-cart-dark.png'),
+      fullPage: true,
+    });
+
+    await page.getByTestId('mobile-checkout-submit').click();
+
+    // 8. Verify Order Confirmation & 6-digit Pickup Verification Code (Light theme)
+    await expect(page.getByTestId('mobile-order-confirmation-card')).toBeVisible();
+    const orderNumber = (await page.getByTestId('mobile-order-number').innerText()).trim();
+    expect(orderNumber).toMatch(/^QP-/);
+    const pickupCode = (await page.getByTestId('mobile-pickup-code').innerText()).trim();
+    expect(pickupCode).toMatch(/^\d{6}$/);
+
+    await clickActiveThemeToggle(page);
+    await page.waitForTimeout(250);
+    await assertNoHorizontalOverflow(page, 'order-confirmation-light');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'mobile-app-order-light.png'),
+      fullPage: true,
+    });
+
+    // 9. Verify newly placed order appears in Order History tab
+    await page.getByTestId('tab-orders').last().click();
+    await expect(page.getByTestId(`mobile-order-card-${orderNumber}`)).toBeVisible();
+
+    // 10. Verify Profile details, Dark theme screenshot, and Logout
+    await page.getByTestId('tab-profile').last().click();
+    await expect(page.getByTestId('mobile-profile-card')).toBeVisible();
+    await expect(page.getByTestId('mobile-profile-name')).toContainText('Aarav');
+
+    await page.getByTestId('mobile-profile-theme-btn').click();
+    await page.waitForTimeout(250);
+    await assertNoHorizontalOverflow(page, 'profile-390x844-dark');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'mobile-app-profile-dark.png'),
+      fullPage: true,
+    });
+
+    await page.getByTestId('mobile-logout-btn').click();
+    await expect(page.getByTestId('mobile-signin-nav-btn')).toBeVisible();
+
+    await page.getByTestId('tab-orders').last().click();
+    await expect(page.getByTestId('mobile-orders-signin-prompt')).toBeVisible();
+
+    expect(pageErrors, `Page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
+    expect(failedResponses, `Failed HTTP responses: ${failedResponses.join(' | ')}`).toEqual([]);
+  });
+});

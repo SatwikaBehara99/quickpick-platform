@@ -1,0 +1,241 @@
+import { OrderStatus, OrderSummary } from '@quickpick/shared-types';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppHeader } from '../../../src/components/AppHeader';
+import {
+  MobileBadge,
+  MobileButton,
+  MobileCard,
+  MobileErrorBanner,
+  MobileLoadingState,
+} from '../../../src/components/MobileUI';
+import { useMobileApp } from '../../../src/context/MobileAppProvider';
+import { fetchOrderById } from '../../../src/lib/api';
+import { formatPriceMinor, ORDER_STATUS_META } from '../../../src/lib/format';
+import { useMobileTheme } from '../../../src/theme/ThemeProvider';
+
+const LIFECYCLE_STEPS: Array<{ status: OrderStatus; label: string }> = [
+  { status: OrderStatus.PENDING, label: 'Order Placed' },
+  { status: OrderStatus.CONFIRMED, label: 'Confirmed' },
+  { status: OrderStatus.PREPARING, label: 'Preparing' },
+  { status: OrderStatus.READY_FOR_PICKUP, label: 'Ready for Pickup' },
+  { status: OrderStatus.PICKED_UP, label: 'Picked Up' },
+];
+
+export default function MobileOrderDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { colors } = useMobileTheme();
+  const { authToken, lastCreatedOrder, orders, refreshOrders } = useMobileApp();
+
+  const [order, setOrder] = useState<OrderSummary | null>(() => {
+    if (lastCreatedOrder?.id === id) return lastCreatedOrder;
+    return orders.find((o) => o.id === id) ?? null;
+  });
+  const [loading, setLoading] = useState(!order);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadOrder = useCallback(async () => {
+    if (!id || !authToken) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const fresh = await fetchOrderById(authToken, id);
+      setOrder(fresh);
+      await refreshOrders();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to fetch order status.');
+    } finally {
+      setLoading(false);
+    }
+  }, [authToken, id, refreshOrders]);
+
+  useEffect(() => {
+    if (authToken && id) {
+      void loadOrder();
+    } else {
+      setLoading(false);
+    }
+  }, [authToken, id, loadOrder]);
+
+  const statusMeta = order ? ORDER_STATUS_META[order.status] : null;
+  const currentStepIdx = order
+    ? LIFECYCLE_STEPS.findIndex((step) => step.status === order.status)
+    : -1;
+
+  return (
+    <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
+      <AppHeader title="Order & Pickup Pass" showBack />
+
+      <ScrollView contentContainerStyle={styles.content}>
+        {loading && !order ? (
+          <MobileLoadingState label="Loading pickup pass..." />
+        ) : error && !order ? (
+          <MobileErrorBanner message={error} onRetry={() => void loadOrder()} />
+        ) : !order ? (
+          <MobileErrorBanner message="Sign in as Customer to view this order." />
+        ) : (
+          <>
+            {/* Confirmation & Pickup Code Card */}
+            <MobileCard
+              testID="mobile-order-confirmation-card"
+              style={{
+                borderColor: `${colors.brand}50`,
+                gap: 10,
+              }}
+            >
+              <View style={styles.rowBetween}>
+                <MobileBadge label={statusMeta?.label ?? order.status} tone={statusMeta?.tone ?? 'brand'} />
+                <Text testID="mobile-order-number" style={[styles.orderNum, { color: colors.fgMuted }]}>
+                  {order.orderNumber}
+                </Text>
+              </View>
+
+              <Text style={[styles.confirmTitle, { color: colors.fg }]}>
+                {order.status === OrderStatus.PICKED_UP
+                  ? 'Order Picked Up'
+                  : 'Express Pickup Reserved'}
+              </Text>
+              <Text style={[styles.shopSubtitle, { color: colors.fgSecondary }]}>
+                {order.shopName ?? order.shopId} · {order.pickupWindowLabel}
+              </Text>
+
+              <View
+                style={[
+                  styles.pickupCodeBox,
+                  { backgroundColor: colors.brandSoft, borderColor: `${colors.brand}45` },
+                ]}
+              >
+                <Text style={[styles.pickupCodeCaption, { color: colors.brandSoftFg }]}>
+                  6-DIGIT COUNTER VERIFICATION CODE
+                </Text>
+                <Text testID="mobile-pickup-code" style={[styles.pickupCodeValue, { color: colors.brand }]}>
+                  {order.pickupCode}
+                </Text>
+                <Text style={[styles.pickupHint, { color: colors.fgSecondary }]}>
+                  Show this code at counter pickup and settle {formatPriceMinor(order.totalMinor)} in
+                  store.
+                </Text>
+              </View>
+
+              <MobileButton
+                testID="mobile-refresh-order-btn"
+                label={loading ? 'Refreshing Status...' : 'Refresh Live Status'}
+                loading={loading}
+                variant="outline"
+                onPress={() => void loadOrder()}
+              />
+            </MobileCard>
+
+            {/* Lifecycle Status Tracker */}
+            {currentStepIdx >= 0 && (
+              <MobileCard style={{ gap: 10 }}>
+                <Text style={[styles.sectionTitle, { color: colors.fg }]}>Pickup Status Tracking</Text>
+                {LIFECYCLE_STEPS.map((step, idx) => {
+                  const reached = idx <= currentStepIdx;
+                  return (
+                    <View key={step.status} style={styles.stepRow}>
+                      <View
+                        style={[
+                          styles.stepDot,
+                          {
+                            backgroundColor: reached ? colors.brand : colors.surfaceMuted,
+                            borderColor: reached ? colors.brand : colors.borderStrong,
+                          },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.stepText,
+                          {
+                            color: reached ? colors.fg : colors.fgMuted,
+                            fontWeight: reached ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {step.label}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </MobileCard>
+            )}
+
+            {/* Pickup Details & Receipt */}
+            <MobileCard style={{ gap: 8 }}>
+              <Text style={[styles.sectionTitle, { color: colors.fg }]}>Pickup Instructions</Text>
+              <Text style={[styles.detailText, { color: colors.fgSecondary }]}>
+                {order.shopAddress}
+              </Text>
+              <Text style={[styles.detailText, { color: colors.fg }]}>
+                {order.pickupInstructions}
+              </Text>
+            </MobileCard>
+
+            <MobileCard style={{ gap: 10 }}>
+              <Text style={[styles.sectionTitle, { color: colors.fg }]}>Items & Pay-at-Pickup Total</Text>
+              {order.items.map((item) => (
+                <View key={item.id} style={styles.rowBetween}>
+                  <Text style={[styles.itemText, { color: colors.fgSecondary }]}>
+                    {item.quantity}x {item.productNameSnapshot}
+                  </Text>
+                  <Text style={[styles.itemText, { color: colors.fg, fontWeight: '700' }]}>
+                    {formatPriceMinor(item.unitPriceMinor * item.quantity)}
+                  </Text>
+                </View>
+              ))}
+              <View style={[styles.totalDivider, { borderTopColor: colors.border }]}>
+                <Text style={[styles.totalLabel, { color: colors.fg }]}>Pay at Pickup Counter</Text>
+                <Text style={[styles.totalAmount, { color: colors.brand }]}>
+                  {formatPriceMinor(order.totalMinor)}
+                </Text>
+              </View>
+            </MobileCard>
+
+            <MobileButton
+              label="View All My Orders"
+              variant="secondary"
+              onPress={() => router.replace('/(customer)/orders')}
+            />
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { padding: 16, paddingBottom: 32, gap: 14 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  orderNum: { fontSize: 12, fontWeight: '700' },
+  confirmTitle: { fontSize: 21, fontWeight: '800' },
+  shopSubtitle: { fontSize: 13, fontWeight: '600' },
+  pickupCodeBox: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  pickupCodeCaption: { fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  pickupCodeValue: { fontSize: 34, fontWeight: '800', letterSpacing: 6 },
+  pickupHint: { fontSize: 12, textAlign: 'center', lineHeight: 17 },
+  sectionTitle: { fontSize: 15, fontWeight: '800' },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stepDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 1 },
+  stepText: { fontSize: 13 },
+  detailText: { fontSize: 13, lineHeight: 18 },
+  itemText: { fontSize: 13 },
+  totalDivider: {
+    borderTopWidth: 1,
+    paddingTop: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  totalLabel: { fontSize: 14, fontWeight: '800' },
+  totalAmount: { fontSize: 18, fontWeight: '800' },
+});
