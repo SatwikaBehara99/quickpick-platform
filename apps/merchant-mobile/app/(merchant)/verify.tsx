@@ -1,6 +1,6 @@
 import { OrderStatus, OrderSummary } from '@quickpick/shared-types';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MerchantHeader } from '../../src/components/MerchantHeader';
 import {
   MerchantBadge,
@@ -56,6 +56,10 @@ export default function MerchantVerifyPickupScreen() {
         refreshing={refreshing}
       />
 
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <MerchantCard style={styles.mainCard}>
           <MerchantBadge label="Counter Handover" tone="brand" />
@@ -155,6 +159,7 @@ export default function MerchantVerifyPickupScreen() {
           )}
         </MerchantCard>
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

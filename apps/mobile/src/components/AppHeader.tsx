@@ -36,7 +36,13 @@ export function AppHeader({
               testID="mobile-back-btn"
               accessibilityRole="button"
               accessibilityLabel="Go back"
-              onPress={() => router.back()}
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace('/(customer)');
+                }
+              }}
               style={[
                 styles.backBtn,
                 { backgroundColor: colors.surfaceMuted, borderColor: colors.border },

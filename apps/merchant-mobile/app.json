@@ -14,7 +14,10 @@
       "bundleIdentifier": "com.quickpick.merchant"
     },
     "android": {
-      "package": "com.quickpick.merchant"
+      "package": "com.quickpick.merchant",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F172A"
+      }
     },
     "plugins": [
       "expo-router",

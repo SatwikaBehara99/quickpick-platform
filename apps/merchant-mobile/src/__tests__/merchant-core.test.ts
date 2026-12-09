@@ -28,6 +28,7 @@ import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
 import {
   MerchantApiError,
   createMerchantProduct,
+  fetchMerchantShops,
   loginMerchant,
   toggleMerchantShopOpen,
   updateMerchantOrderStatus,
@@ -272,5 +273,21 @@ describe('Merchant API client & role/lifecycle protections', () => {
     expect(canTransitionOrderStatus(OrderStatus.PENDING, OrderStatus.PICKED_UP)).toBe(false);
     expect(canTransitionOrderStatus(OrderStatus.READY_FOR_PICKUP, OrderStatus.PICKED_UP)).toBe(true);
     expect(canTransitionOrderStatus(OrderStatus.PICKED_UP, OrderStatus.PREPARING)).toBe(false);
+  });
+
+  it('extracts LAN IP from Expo Go linkingUri and normalizes offline/timeout network failures', async () => {
+    expect(
+      resolveApiBaseUrl('http://localhost:4000/api', 'exp://192.168.1.4:8082/--/', 'android'),
+    ).toBe('http://192.168.1.4:4000/api');
+
+    const abortErr = new Error('Aborted');
+    abortErr.name = 'AbortError';
+    global.fetch = jest.fn().mockRejectedValueOnce(abortErr) as unknown as typeof fetch;
+    await expect(fetchMerchantShops('m-jwt')).rejects.toMatchObject({ statusCode: 408 });
+
+    global.fetch = jest
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Network request failed')) as unknown as typeof fetch;
+    await expect(fetchMerchantShops('m-jwt')).rejects.toMatchObject({ statusCode: 0 });
   });
 });

@@ -15,12 +15,14 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import { Platform } from 'react-native';
 import {
   createCustomerOrder,
   fetchCities,
   fetchMe,
   fetchMyOrders,
   loginUser,
+  MobileApiError,
   registerCustomer,
 } from '../lib/api';
 import {
@@ -173,12 +175,22 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         const me = await fetchMe(token);
+        if (me.role !== UserRole.CUSTOMER) {
+          await removeSecureItem(TOKEN_KEY);
+          return;
+        }
         if (active) {
           setAuthToken(token);
           setAuthUser(me);
         }
-      } catch {
-        await removeSecureItem(TOKEN_KEY);
+      } catch (err) {
+        // Clear stored token only on explicit auth/role rejection; preserve session during transient offline starts
+        if (
+          err instanceof MobileApiError &&
+          (err.statusCode === 401 || err.statusCode === 403)
+        ) {
+          await removeSecureItem(TOKEN_KEY);
+        }
       } finally {
         if (active) setAuthLoading(false);
       }
@@ -259,15 +271,42 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
     setGeoStatus('locating');
     setGeoMessage('Requesting location permission...');
     try {
+      if (Platform.OS !== 'web') {
+        const servicesEnabled = await Location.hasServicesEnabledAsync();
+        if (!servicesEnabled) {
+          setGeoStatus('denied');
+          setGeoMessage(`Device GPS is turned off — using ${selectedCity?.name ?? 'city'} center`);
+          return;
+        }
+      }
+
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         setGeoStatus('denied');
         setGeoMessage(`Location denied — using ${selectedCity?.name ?? 'city'} center`);
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+
+      const gpsTimeout = new Promise<null>((resolve) =>
+        setTimeout(() => resolve(null), 8000),
+      );
+      let pos = await Promise.race([
+        Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        }),
+        gpsTimeout,
+      ]);
+
+      if (!pos && Platform.OS !== 'web') {
+        pos = await Location.getLastKnownPositionAsync();
+      }
+
+      if (!pos) {
+        setGeoStatus('denied');
+        setGeoMessage(`GPS timed out — using ${selectedCity?.name ?? 'city'} center`);
+        return;
+      }
+
       setDeviceCoords({
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,

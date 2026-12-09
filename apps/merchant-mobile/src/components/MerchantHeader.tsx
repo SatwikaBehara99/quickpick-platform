@@ -39,7 +39,13 @@ export function MerchantHeader({
               testID="merchant-header-back"
               accessibilityRole="button"
               accessibilityLabel="Go back"
-              onPress={() => router.back()}
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace('/(merchant)');
+                }
+              }}
               style={[
                 styles.iconBtn,
                 { borderColor: colors.borderStrong, backgroundColor: colors.surfaceMuted },

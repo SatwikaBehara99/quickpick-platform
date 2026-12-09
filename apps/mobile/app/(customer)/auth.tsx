@@ -1,6 +1,8 @@
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -67,7 +69,11 @@ export default function MobileAuthScreen() {
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <AppHeader title="Customer Sign In" showBack />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <MobileCard style={styles.card}>
           <MobileBadge label="Secure JWT Session" tone="brand" />
           <Text style={[styles.title, { color: colors.fg }]}>
@@ -189,6 +195,7 @@ export default function MobileAuthScreen() {
           />
         </MobileCard>
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

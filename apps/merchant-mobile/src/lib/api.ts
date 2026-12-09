@@ -23,18 +23,39 @@ export class MerchantApiError extends Error {
 
 interface RequestOptions extends RequestInit {
   token?: string | null;
+  timeoutMs?: number;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { token, headers, ...rest } = options;
-  const response = await fetch(`${merchantEnv.apiUrl}${path}`, {
-    ...rest,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-  });
+  const { token, headers, timeoutMs = 12000, ...rest } = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(`${merchantEnv.apiUrl}${path}`, {
+      ...rest,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new MerchantApiError(
+        `Request timed out reaching Quick Pick server (${merchantEnv.apiUrl}). Check your connection and retry.`,
+        408,
+      );
+    }
+    throw new MerchantApiError(
+      `Unable to reach Quick Pick server (${merchantEnv.apiUrl}). Confirm Wi-Fi/LAN connectivity and retry.`,
+      0,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
