@@ -1,8 +1,8 @@
 # Quick Pick — Project Architecture
 
-> **Status:** Initial Architecture Blueprint (Pre-Implementation)  
-> **Project Root:** `C:\Projects\QuickPick`  
-> **Architecture Style:** Monorepo + NestJS Modular Monolith + PostgreSQL (Prisma)
+> **Status:** MVP Implemented & Verified (QP-02 through QP-10)
+> **Project Root:** `C:\Projects\QuickPick`
+> **Architecture Style:** Monorepo (`apps/api`, `apps/web`, `apps/mobile`, `apps/merchant-mobile`) + NestJS Modular Monolith + PostgreSQL (Prisma)
 
 ---
 
@@ -18,8 +18,9 @@ Instead of waiting in lines or calling shops to ask if an item is in stock, cust
 
 | Layer | Technology | Role |
 | :--- | :--- | :--- |
-| **Web Frontend** | Next.js + TypeScript + Tailwind CSS | Unified web app with role-based areas for Customer, Merchant, and Admin |
-| **Mobile Frontend** | React Native + Expo + TypeScript | Unified mobile app supporting Customer and Merchant experiences |
+| **Web Frontend** | Next.js 15 + TypeScript + Tailwind CSS | Unified web app with role-based areas for Customer, Merchant, and Admin |
+| **Customer Mobile** | React Native + Expo Router + TypeScript (`apps/mobile`) | Dedicated customer discovery, Gemini Smart Search, checkout, and pickup pass app |
+| **Merchant Mobile** | React Native + Expo Router + TypeScript (`apps/merchant-mobile`) | Dedicated partner order queue, 6-digit pickup verification, catalog CRUD, and store status app |
 | **Backend API** | NestJS + TypeScript | Modular Monolith REST API, auth, RBAC, business rules, and Gemini orchestration |
 | **Primary Database** | PostgreSQL (`17.x`) | Source of truth for users, shops, inventory, orders, pickup codes, and audit logs |
 | **ORM** | Prisma | Type-safe schema management, migrations, and query layer |
@@ -76,17 +77,17 @@ QuickPick/
 │   │   ├── .env.example
 │   │   └── package.json
 │   │
-│   └── mobile/                     # React Native + Expo + TypeScript
-│       ├── app/                    # Expo Router file-based navigation
-│       │   ├── (auth)/             # Login & registration
-│       │   ├── (customer)/         # Nearby shops, catalog, cart, active pickup codes
-│       │   ├── (merchant)/         # Live order queue, ready-for-pickup toggle, catalog
-│       │   └── index.tsx           # Role/session router
-│       ├── src/
-│       │   ├── components/         # Reusable mobile UI components
-│       │   ├── services/           # Typed API client & secure token storage
-│       │   ├── hooks/              # Location (`expo-location`) & role hooks
-│       │   └── theme/              # Design tokens
+│   ├── mobile/                     # Customer Mobile App (React Native + Expo)
+│   │   ├── app/                    # Expo Router customer tabs, shop detail, checkout, auth
+│   │   ├── src/                    # ThemeProvider, MobileAppProvider, API client, SecureStore
+│   │   ├── tests/                  # Playwright Expo Web E2E tests
+│   │   ├── .env.example
+│   │   └── package.json
+│   │
+│   └── merchant-mobile/            # Merchant Mobile App (React Native + Expo)
+│       ├── app/                    # Protected merchant login + 5-tab partner dashboard
+│       ├── src/                    # ThemeProvider, MerchantAppProvider, API client, SecureStore
+│       ├── tests/                  # Playwright Expo Web E2E tests
 │       ├── .env.example
 │       └── package.json
 │
@@ -150,10 +151,10 @@ Single Next.js App Router codebase partitioned by route groups and protected by 
 - **Merchant Area (`/merchant/*`)**: Shop setup/status, live incoming pre-order board (accept, mark preparing, mark ready, verify pickup code), and product catalog management.
 - **Admin Area (`/admin/*`)**: Shop verification queue (approve/reject/suspend shops) and platform overview.
 
-### Mobile Application (`apps/mobile` — Expo)
-Single React Native + Expo app supporting both Customer and Merchant experiences based on authenticated user role (with an intuitive mode switch if an account holds merchant access):
-- **Customer Experience**: Uses `expo-location` to find nearby shops, browse inventory, place pre-orders, and present a clear pickup pass screen at the counter.
-- **Merchant Experience**: Mobile-first order queue for shopkeepers on the floor—receive/review pre-orders, tap to advance order status (`CONFIRMED` -> `READY_FOR_PICKUP`), and confirm customer pickup codes.
+### Mobile Applications (`apps/mobile` & `apps/merchant-mobile` — Expo)
+Two separate React Native + Expo Router apps in the monorepo sharing `@quickpick/shared-types` and `@quickpick/validation`:
+- **Customer Mobile (`apps/mobile`)**: Search-first home, `expo-location` GPS discovery, `POST /api/ai/smart-search`, shop catalog & cart, pay-at-pickup checkout, 6-digit pickup pass, order history, and `expo-secure-store` JWT persistence.
+- **Merchant Mobile (`apps/merchant-mobile`)**: Strict `MERCHANT`-role login guard, multi-shop switching, daily pay-at-pickup metrics, order transitions, 6-digit pickup verification, product/stock modal CRUD, and store open/closed control.
 
 ---
 

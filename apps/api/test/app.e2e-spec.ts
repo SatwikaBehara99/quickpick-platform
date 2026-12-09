@@ -20,6 +20,7 @@ describe('Quick Pick API Integration (e2e)', () => {
   let createdAdminShopId: string | null = null;
   let createdAdminProductId: string | null = null;
   let createdOrderId: string | null = null;
+  let rejectedOrderId: string | null = null;
   const purchasedItems: Array<{ productId: string; quantity: number }> = [
     { productId: 'prod-hc-1', quantity: 1 },
     { productId: 'prod-hc-2', quantity: 2 },
@@ -45,6 +46,10 @@ describe('Quick Pick API Integration (e2e)', () => {
   });
 
   afterAll(async () => {
+    if (rejectedOrderId) {
+      await prisma.orderItem.deleteMany({ where: { orderId: rejectedOrderId } });
+      await prisma.order.deleteMany({ where: { id: rejectedOrderId } });
+    }
     if (createdOrderId) {
       await prisma.orderItem.deleteMany({ where: { orderId: createdOrderId } });
       await prisma.order.deleteMany({ where: { id: createdOrderId } });
@@ -315,9 +320,11 @@ describe('Quick Pick API Integration (e2e)', () => {
       .get('/api/orders/merchant')
       .set('Authorization', `Bearer ${merchantToken}`)
       .expect(200);
-    expect(
-      merchOrdersRes.body.some((o: { id: string }) => o.id === createdOrderId),
-    ).toBe(true);
+    const merchOrderRecord = merchOrdersRes.body.find(
+      (o: { id: string; pickupCode?: string }) => o.id === createdOrderId,
+    );
+    expect(merchOrderRecord).toBeDefined();
+    expect(merchOrderRecord.pickupCode).toBe('••••••');
 
     const summaryRes = await request(app.getHttpServer())
       .get('/api/orders/merchant/summary')
@@ -343,6 +350,14 @@ describe('Quick Pick API Integration (e2e)', () => {
       .set('Authorization', `Bearer ${merchantToken}`)
       .send({ status: OrderStatus.READY_FOR_PICKUP })
       .expect(200);
+
+    // Customer sees updated READY_FOR_PICKUP status with their plaintext 6-digit pickupCode
+    const custReadyRes = await request(app.getHttpServer())
+      .get(`/api/orders/${createdOrderId}`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(200);
+    expect(custReadyRes.body.status).toBe(OrderStatus.READY_FOR_PICKUP);
+    expect(custReadyRes.body.pickupCode).toBe(pickupCode);
 
     // Cross-merchant pickup verify attempt still blocked when READY_FOR_PICKUP
     await request(app.getHttpServer())
@@ -372,6 +387,44 @@ describe('Quick Pick API Integration (e2e)', () => {
       .expect(201);
 
     expect(pickedUpRes.body.status).toBe(OrderStatus.PICKED_UP);
+    expect(pickedUpRes.body.pickupCode).toBe(pickupCode);
+
+    // Verify Admin observes completed order in platform orders list
+    const adminVerifyLoginRes = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({ email: 'admin@quickpick.local', password: 'QuickPick@2026' })
+      .expect(200);
+    const adminVerifyOrdersRes = await request(app.getHttpServer())
+      .get('/api/admin/orders?status=PICKED_UP')
+      .set('Authorization', `Bearer ${adminVerifyLoginRes.body.accessToken}`)
+      .expect(200);
+    expect(
+      adminVerifyOrdersRes.body.items.some((o: { id: string }) => o.id === createdOrderId),
+    ).toBe(true);
+
+    // Verify Merchant rejecting an order restores reserved product stock
+    const preProdRes = await request(app.getHttpServer())
+      .get('/api/products/prod-hc-1')
+      .expect(200);
+    const stockBefore = preProdRes.body.stockCount as number;
+    const secondOrdRes = await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        shopId: 'shop-hearth-crumb',
+        items: [{ productId: 'prod-hc-1', quantity: 1 }],
+      })
+      .expect(201);
+    rejectedOrderId = secondOrdRes.body.id as string;
+    await request(app.getHttpServer())
+      .patch(`/api/orders/${rejectedOrderId}/status`)
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({ status: OrderStatus.REJECTED })
+      .expect(200);
+    const postProdRes = await request(app.getHttpServer())
+      .get('/api/products/prod-hc-1')
+      .expect(200);
+    expect(postProdRes.body.stockCount).toBe(stockBefore);
 
     // Repeated verification cannot complete the same order twice
     await request(app.getHttpServer())

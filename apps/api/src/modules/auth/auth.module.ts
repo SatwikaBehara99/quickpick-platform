@@ -12,12 +12,27 @@ import { AuthService } from './auth.service';
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET', 'local-dev-change-me'),
-        signOptions: {
-          expiresIn: configService.get<string>('JWT_EXPIRES_IN', '7d') as any,
-        },
-      }),
+      useFactory: (configService: ConfigService) => {
+        const nodeEnv = configService.get<string>('NODE_ENV', 'development');
+        const secret = configService.get<string>('JWT_SECRET', 'local-dev-change-me');
+        if (
+          nodeEnv === 'production' &&
+          (!secret ||
+            secret.length < 16 ||
+            secret === 'local-dev-change-me' ||
+            secret === 'replace-with-a-strong-random-secret')
+        ) {
+          throw new Error(
+            'JWT_SECRET must be configured with at least 16 non-default characters in production.',
+          );
+        }
+        return {
+          secret,
+          signOptions: {
+            expiresIn: configService.get<string>('JWT_EXPIRES_IN', '7d') as any,
+          },
+        };
+      },
     }),
   ],
   controllers: [AuthController],
