@@ -1,11 +1,23 @@
 import {
+  AdminAnalyticsData,
+  AdminOrderRecord,
+  AdminOverviewMetrics,
+  AdminProductRecord,
+  AdminShopDetail,
+  AdminShopRecord,
+  AdminUserDetail,
+  AdminUserRecord,
   AuthResponse,
   CitySummary,
   MerchantDashboardSummary,
   OrderStatus,
   OrderSummary,
+  PaginatedResponse,
+  ProductModerationStatus,
   ProductSummary,
+  ShopStatus,
   ShopSummary,
+  UserRole,
   UserSummary,
 } from '@quickpick/shared-types';
 import { webEnv } from './env';
@@ -292,6 +304,161 @@ export function updateMerchantProduct(
 ): Promise<ProductSummary> {
   return request<ProductSummary>(
     `/products/${encodeURIComponent(productId)}`,
+    {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') {
+      qs.set(key, String(value));
+    }
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
+
+export function fetchAdminOverview(token: string): Promise<AdminOverviewMetrics> {
+  return request<AdminOverviewMetrics>('/admin/overview', { token });
+}
+
+export function fetchAdminAnalytics(token: string): Promise<AdminAnalyticsData> {
+  return request<AdminAnalyticsData>('/admin/analytics', { token });
+}
+
+export function fetchAdminShops(
+  token: string,
+  params: {
+    search?: string;
+    status?: ShopStatus;
+    category?: string;
+    cityId?: string;
+    page?: number;
+    pageSize?: number;
+  } = {},
+): Promise<PaginatedResponse<AdminShopRecord>> {
+  return request<PaginatedResponse<AdminShopRecord>>(
+    `/admin/shops${buildQuery(params)}`,
+    { token },
+  );
+}
+
+export function fetchAdminShopDetail(
+  token: string,
+  shopId: string,
+): Promise<AdminShopDetail> {
+  return request<AdminShopDetail>(
+    `/admin/shops/${encodeURIComponent(shopId)}`,
+    { token },
+  );
+}
+
+export function updateAdminShopStatus(
+  token: string,
+  shopId: string,
+  status: ShopStatus,
+): Promise<AdminShopRecord> {
+  return request<AdminShopRecord>(
+    `/admin/shops/${encodeURIComponent(shopId)}/status`,
+    {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({ status }),
+    },
+  );
+}
+
+export function fetchAdminUsers(
+  token: string,
+  params: {
+    search?: string;
+    role?: UserRole;
+    status?: 'ACTIVE' | 'SUSPENDED';
+    page?: number;
+    pageSize?: number;
+  } = {},
+): Promise<PaginatedResponse<AdminUserRecord>> {
+  return request<PaginatedResponse<AdminUserRecord>>(
+    `/admin/users${buildQuery(params)}`,
+    { token },
+  );
+}
+
+export function fetchAdminUserDetail(
+  token: string,
+  userId: string,
+): Promise<AdminUserDetail> {
+  return request<AdminUserDetail>(
+    `/admin/users/${encodeURIComponent(userId)}`,
+    { token },
+  );
+}
+
+export function updateAdminUserStatus(
+  token: string,
+  userId: string,
+  isActive: boolean,
+): Promise<AdminUserRecord> {
+  return request<AdminUserRecord>(
+    `/admin/users/${encodeURIComponent(userId)}/status`,
+    {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({ isActive }),
+    },
+  );
+}
+
+export function fetchAdminOrders(
+  token: string,
+  params: {
+    search?: string;
+    status?: OrderStatus;
+    shopId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    pageSize?: number;
+  } = {},
+): Promise<PaginatedResponse<AdminOrderRecord>> {
+  return request<PaginatedResponse<AdminOrderRecord>>(
+    `/admin/orders${buildQuery(params)}`,
+    { token },
+  );
+}
+
+export function fetchAdminProducts(
+  token: string,
+  params: {
+    search?: string;
+    moderationStatus?: ProductModerationStatus;
+    shopId?: string;
+    category?: string;
+    page?: number;
+    pageSize?: number;
+  } = {},
+): Promise<PaginatedResponse<AdminProductRecord>> {
+  return request<PaginatedResponse<AdminProductRecord>>(
+    `/admin/products${buildQuery(params)}`,
+    { token },
+  );
+}
+
+export function moderateAdminProduct(
+  token: string,
+  productId: string,
+  payload: {
+    moderationStatus?: ProductModerationStatus;
+    isAvailable?: boolean;
+  },
+): Promise<AdminProductRecord> {
+  return request<AdminProductRecord>(
+    `/admin/products/${encodeURIComponent(productId)}/moderation`,
     {
       method: 'PATCH',
       token,

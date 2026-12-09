@@ -3,7 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ProductSummary, ShopStatus } from '@quickpick/shared-types';
+import {
+  ProductModerationStatus,
+  ProductSummary,
+  ShopStatus,
+} from '@quickpick/shared-types';
 import { DEFAULT_CURRENCY } from '@quickpick/validation';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -23,7 +27,10 @@ export class CatalogService {
       throw new NotFoundException('Shop not found.');
     }
 
-    const where: Record<string, unknown> = { shopId };
+    const where: Record<string, unknown> = {
+      shopId,
+      moderationStatus: ProductModerationStatus.APPROVED,
+    };
 
     if (query.category && query.category !== 'All') {
       where.category = query.category;
@@ -68,7 +75,11 @@ export class CatalogService {
       },
     });
 
-    if (!product || product.shop.status !== ShopStatus.APPROVED) {
+    if (
+      !product ||
+      product.shop.status !== ShopStatus.APPROVED ||
+      product.moderationStatus !== ProductModerationStatus.APPROVED
+    ) {
       throw new NotFoundException('Product not found.');
     }
 
@@ -81,6 +92,7 @@ export class CatalogService {
   async listCategories(): Promise<string[]> {
     const rows = await this.prisma.product.findMany({
       where: {
+        moderationStatus: ProductModerationStatus.APPROVED,
         shop: { status: ShopStatus.APPROVED },
       },
       select: { category: true },
@@ -167,6 +179,7 @@ export class CatalogService {
     currency: string;
     stockCount: number;
     isAvailable: boolean;
+    moderationStatus?: string;
     unitLabel: string;
     badge: string | null;
     imageUrl: string | null;
@@ -181,6 +194,9 @@ export class CatalogService {
       currency: product.currency,
       stockCount: product.stockCount,
       isAvailable: product.isAvailable,
+      moderationStatus:
+        (product.moderationStatus as ProductModerationStatus | undefined) ??
+        ProductModerationStatus.APPROVED,
       unitLabel: product.unitLabel,
       badge: product.badge,
       imageUrl: product.imageUrl,

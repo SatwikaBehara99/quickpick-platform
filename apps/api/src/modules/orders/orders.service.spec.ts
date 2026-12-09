@@ -220,4 +220,32 @@ describe('OrdersService', () => {
       }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('rejects customer order creation when shop is SUSPENDED or REJECTED', async () => {
+    txMock.shop.findUnique.mockResolvedValue({
+      id: 'shop-1',
+      status: ShopStatus.SUSPENDED,
+      isOpen: true,
+    });
+
+    await expect(
+      ordersService.createOrder('cust-1', {
+        shopId: 'shop-1',
+        items: [{ productId: 'p1', quantity: 1 }],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    txMock.shop.findUnique.mockResolvedValue({
+      id: 'shop-1',
+      status: ShopStatus.REJECTED,
+      isOpen: true,
+    });
+
+    await expect(
+      ordersService.createOrder('cust-1', {
+        shopId: 'shop-1',
+        items: [{ productId: 'p1', quantity: 1 }],
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

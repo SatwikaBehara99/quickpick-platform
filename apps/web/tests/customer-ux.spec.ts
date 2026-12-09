@@ -209,11 +209,11 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
     });
     await assertNoHorizontalOverflow(page, 'confirmation dark');
 
-    // 6. Verify Merchant role gate & Admin route render cleanly in Dark & Light themes
+    // 6. Verify Merchant & Admin role gates block customer role cleanly
     await page.goto('/merchant');
     await expect(page.getByTestId('merchant-role-blocked')).toBeVisible();
     await page.goto('/admin');
-    await expect(page.getByRole('heading', { name: 'Admin Console' })).toBeVisible();
+    await expect(page.getByTestId('admin-role-blocked')).toBeVisible();
 
     telemetry.assertClean();
   });

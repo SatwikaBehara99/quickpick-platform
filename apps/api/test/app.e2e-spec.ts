@@ -1,6 +1,10 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { OrderStatus } from '@quickpick/shared-types';
+import {
+  OrderStatus,
+  ProductModerationStatus,
+  ShopStatus,
+} from '@quickpick/shared-types';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
@@ -10,7 +14,11 @@ describe('Quick Pick API Integration (e2e)', () => {
   let prisma: PrismaService;
 
   const testCustomerEmail = `e2e.customer.${Date.now()}@quickpick.local`;
+  const testGovCustomerEmail = `e2e.gov.cust.${Date.now()}@quickpick.local`;
   let createdCustomerId: string | null = null;
+  let createdGovCustomerId: string | null = null;
+  let createdAdminShopId: string | null = null;
+  let createdAdminProductId: string | null = null;
   let createdOrderId: string | null = null;
   const purchasedItems: Array<{ productId: string; quantity: number }> = [
     { productId: 'prod-hc-1', quantity: 1 },
@@ -49,6 +57,15 @@ describe('Quick Pick API Integration (e2e)', () => {
     }
     if (createdCustomerId) {
       await prisma.user.deleteMany({ where: { id: createdCustomerId } });
+    }
+    if (createdAdminProductId) {
+      await prisma.product.deleteMany({ where: { id: createdAdminProductId } });
+    }
+    if (createdAdminShopId) {
+      await prisma.shop.deleteMany({ where: { id: createdAdminShopId } });
+    }
+    if (createdGovCustomerId) {
+      await prisma.user.deleteMany({ where: { id: createdGovCustomerId } });
     }
     await app.close();
   });
@@ -377,5 +394,242 @@ describe('Quick Pick API Integration (e2e)', () => {
       .send({ isOpen: true })
       .expect(200);
     expect(reopenedRes.body.isOpen).toBe(true);
+  });
+
+  it('enforces admin RBAC, prevents role escalation, approves/rejects/suspends shops, moderates products, and suspends users', async () => {
+    // 1. Register temporary customer & ensure client cannot escalate role during registration
+    await request(app.getHttpServer())
+      .post('/api/auth/register/customer')
+      .send({
+        email: `escalate.${Date.now()}@quickpick.local`,
+        password: 'TestUser@123',
+        fullName: 'Role Escalation Attempt',
+        role: 'ADMIN',
+      })
+      .expect(400);
+
+    const custReg = await request(app.getHttpServer())
+      .post('/api/auth/register/customer')
+      .send({
+        email: testGovCustomerEmail,
+        password: 'TestUser@123',
+        fullName: 'Governance Customer',
+      })
+      .expect(201);
+    createdGovCustomerId = custReg.body.user.id as string;
+    const customerToken = custReg.body.accessToken as string;
+
+    const merchLogin = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({ email: 'roaster@quickpick.local', password: 'QuickPick@2026' })
+      .expect(200);
+    const merchantToken = merchLogin.body.accessToken as string;
+
+    // 2. Unauthenticated access rejected (401) across admin endpoints
+    await request(app.getHttpServer()).get('/api/admin/overview').expect(401);
+    await request(app.getHttpServer()).get('/api/admin/analytics').expect(401);
+    await request(app.getHttpServer()).get('/api/admin/shops').expect(401);
+    await request(app.getHttpServer()).get('/api/admin/users').expect(401);
+    await request(app.getHttpServer()).get('/api/admin/orders').expect(401);
+    await request(app.getHttpServer()).get('/api/admin/products').expect(401);
+    await request(app.getHttpServer())
+      .patch('/api/admin/shops/shop-hearth-crumb/status')
+      .send({ status: ShopStatus.SUSPENDED })
+      .expect(401);
+
+    // 3. Customer & Merchant denied (403) across ALL admin endpoints
+    for (const token of [customerToken, merchantToken]) {
+      await request(app.getHttpServer())
+        .get('/api/admin/overview')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/admin/analytics')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/admin/shops')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .patch('/api/admin/shops/shop-hearth-crumb/status')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status: ShopStatus.SUSPENDED })
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/admin/users')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .patch(`/api/admin/users/${createdGovCustomerId}/status`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ isActive: false })
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/admin/orders')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/admin/products')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .patch('/api/admin/products/prod-hc-1/moderation')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ moderationStatus: ProductModerationStatus.REJECTED })
+        .expect(403);
+    }
+
+    // 4. Admin login & PostgreSQL overview / analytics
+    const adminLogin = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({ email: 'admin@quickpick.local', password: 'QuickPick@2026' })
+      .expect(200);
+    const adminToken = adminLogin.body.accessToken as string;
+    const adminUserId = adminLogin.body.user.id as string;
+
+    const overviewRes = await request(app.getHttpServer())
+      .get('/api/admin/overview')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(overviewRes.body.totalShops).toBeGreaterThanOrEqual(6);
+    expect(overviewRes.body.paymentModel).toBe('PAY_AT_PICKUP');
+
+    const analyticsRes = await request(app.getHttpServer())
+      .get('/api/admin/analytics')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(Array.isArray(analyticsRes.body.ordersOverTime)).toBe(true);
+    expect(analyticsRes.body.totalsNote).toContain('Pay-at-Pickup');
+
+    // 5. Merchant creates a PENDING_APPROVAL shop + product -> blocked from orders until Admin approves
+    const shopRes = await request(app.getHttpServer())
+      .post('/api/shops')
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({
+        cityId: 'bengaluru',
+        name: `E2E Pending Roastery ${Date.now()}`,
+        neighborhood: 'Koramangala',
+        category: 'Coffee',
+        address: '99 80ft Rd, Koramangala, Bengaluru',
+        latitude: 12.934,
+        longitude: 77.621,
+      })
+      .expect(201);
+    createdAdminShopId = shopRes.body.id as string;
+
+    const prodRes = await request(app.getHttpServer())
+      .post(`/api/shops/${createdAdminShopId}/products`)
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({
+        name: 'E2E Governance Espresso',
+        category: 'Coffee',
+        priceMinor: 18000,
+        stockCount: 10,
+      })
+      .expect(201);
+    createdAdminProductId = prodRes.body.id as string;
+
+    // Customer cannot order from PENDING_APPROVAL shop
+    await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        shopId: createdAdminShopId,
+        items: [{ productId: createdAdminProductId, quantity: 1 }],
+      })
+      .expect(400);
+
+    // Admin rejects shop -> customer still blocked & hidden from /shops
+    await request(app.getHttpServer())
+      .patch(`/api/admin/shops/${createdAdminShopId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: ShopStatus.REJECTED })
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(`/api/shops/${createdAdminShopId}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        shopId: createdAdminShopId,
+        items: [{ productId: createdAdminProductId, quantity: 1 }],
+      })
+      .expect(400);
+
+    // Admin approves shop -> visible to customer -> Admin suspends shop -> hidden & blocked again
+    await request(app.getHttpServer())
+      .patch(`/api/admin/shops/${createdAdminShopId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: ShopStatus.APPROVED })
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(`/api/shops/${createdAdminShopId}`)
+      .expect(200);
+
+    // Admin rejects product -> hidden from /api/products/:id and blocked from ordering
+    await request(app.getHttpServer())
+      .patch(`/api/admin/products/${createdAdminProductId}/moderation`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ moderationStatus: ProductModerationStatus.REJECTED })
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(`/api/products/${createdAdminProductId}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        shopId: createdAdminShopId,
+        items: [{ productId: createdAdminProductId, quantity: 1 }],
+      })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch(`/api/admin/shops/${createdAdminShopId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: ShopStatus.SUSPENDED })
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(`/api/shops/${createdAdminShopId}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        shopId: createdAdminShopId,
+        items: [{ productId: createdAdminProductId, quantity: 1 }],
+      })
+      .expect(400);
+
+    // 6. Admin self-suspension blocked; customer suspension revokes login & active JWT
+    await request(app.getHttpServer())
+      .patch(`/api/admin/users/${adminUserId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: false })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch(`/api/admin/users/${createdGovCustomerId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: false })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({ email: testGovCustomerEmail, password: 'TestUser@123' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch(`/api/admin/users/${createdGovCustomerId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: true })
+      .expect(200);
   });
 });
