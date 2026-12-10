@@ -63,6 +63,9 @@ This guide prepares a crisp **3–5 minute live demonstration**, an engineering 
 4. **Physical Mobile Device Networking Across LAN & Emulators**
    - *Challenge*: `localhost:4000` works in Web browsers but breaks on physical phones over Wi-Fi and Android emulators.
    - *Solution*: Both `apps/mobile` and `apps/merchant-mobile` resolve API base URLs dynamically at runtime via `Constants.expoConfig.hostUri` (deriving the host LAN IP automatically for Expo Go, `10.0.2.2` for Android emulators, and preserving explicit production URLs).
+5. **Historical Order Integrity vs. Merchant Catalog Removal (`onDelete: Restrict`)**
+   - *Challenge*: Allowing hard deletion of products referenced by past customer orders would violate relational integrity or erase historical receipts and analytics.
+   - *Solution*: `OrderItem` references `Product` with `onDelete: Restrict` in PostgreSQL; merchants hide discontinued items via soft availability toggling (`isAvailable: false` via `PATCH /api/products/:id`) instead of hard deletion.
 
 ---
 

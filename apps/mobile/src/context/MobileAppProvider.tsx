@@ -13,6 +13,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { Platform } from 'react-native';
@@ -22,6 +23,7 @@ import {
   fetchCities,
   fetchMe,
   fetchMyOrders,
+  fetchShopById,
   loginUser,
   MobileApiError,
   registerCustomer,
@@ -31,9 +33,20 @@ import {
   applyUpdateCartQuantity,
   computeCartTotals,
   MobileCartItem,
+  parsePersistedMobileCart,
+  PersistedMobileCartPayload,
+  reconcileCartWithLiveShop,
+  shouldApplyStartupRevalidation,
 } from '../lib/cart-helpers';
 import { MOBILE_PICKUP_SLOTS, MobilePickupSlot } from '../lib/format';
-import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
+import {
+  getAppDataItem,
+  getSecureItem,
+  removeAppDataItem,
+  removeSecureItem,
+  setAppDataItem,
+  setSecureItem,
+} from '../lib/storage';
 
 export type GeoStatus = 'idle' | 'locating' | 'granted' | 'denied';
 
@@ -45,6 +58,7 @@ interface ShopConflictState {
 
 const TOKEN_KEY = 'quickpick_mobile_access_token';
 const RECENT_SEARCHES_KEY = 'quickpick_mobile_recent_searches';
+const MOBILE_CART_STORAGE_KEY = 'quickpick_mobile_cart_v1';
 
 interface MobileAppContextValue {
   // Cities & Geolocation
@@ -123,6 +137,12 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   const [cartItems, setCartItems] = useState<MobileCartItem[]>([]);
+  const [cartOwnerUserId, setCartOwnerUserId] = useState<string | null>(null);
+  const [cartHydrated, setCartHydrated] = useState(false);
+  const cartRevisionRef = useRef(0);
+  const cartShopIdRef = useRef<string | null>(null);
+  const authEpochRef = useRef(0);
+  const deferredCartOwnerRef = useRef<string | null>(null);
   const [cartFeedback, setCartFeedback] = useState<string | null>(null);
   const [shopConflict, setShopConflict] = useState<ShopConflictState | null>(null);
   const [selectedPickupSlot, setSelectedPickupSlot] = useState<MobilePickupSlot>(
@@ -159,7 +179,7 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     void (async () => {
       try {
-        const storedSearches = await getSecureItem(RECENT_SEARCHES_KEY);
+        const storedSearches = await getAppDataItem(RECENT_SEARCHES_KEY);
         if (storedSearches && active) {
           const parsed = JSON.parse(storedSearches) as unknown;
           if (Array.isArray(parsed)) {
@@ -170,31 +190,95 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
         // ignore invalid recent searches
       }
 
+      let resolvedUserId: string | null = null;
+      let preserveAuthenticatedOffline = false;
+      const bootAuthEpoch = authEpochRef.current;
       const token = await getSecureItem(TOKEN_KEY);
-      if (!token) {
-        if (active) setAuthLoading(false);
-        return;
+      if (token) {
+        try {
+          const me = await fetchMe(token);
+          if (me.role !== UserRole.CUSTOMER) {
+            await removeSecureItem(TOKEN_KEY);
+          } else if (active) {
+            resolvedUserId = me.id;
+            setAuthToken(token);
+            setAuthUser(me);
+          }
+        } catch (err) {
+          // Clear stored token only on explicit auth/role rejection; preserve session & cart during transient offline starts
+          if (
+            err instanceof MobileApiError &&
+            (err.statusCode === 401 || err.statusCode === 403)
+          ) {
+            await removeSecureItem(TOKEN_KEY);
+          } else {
+            preserveAuthenticatedOffline = true;
+          }
+        }
       }
+
       try {
-        const me = await fetchMe(token);
-        if (me.role !== UserRole.CUSTOMER) {
-          await removeSecureItem(TOKEN_KEY);
-          return;
+        const storedCartRaw = await getAppDataItem(MOBILE_CART_STORAGE_KEY);
+        const restored = parsePersistedMobileCart(storedCartRaw, resolvedUserId, {
+          preserveAuthenticatedOffline,
+        });
+        if (active && restored.deferredOwnerUserId) {
+          deferredCartOwnerRef.current = restored.deferredOwnerUserId;
+        } else if (active && restored.items.length > 0) {
+          cartRevisionRef.current += 1;
+          const hydratedRevision = cartRevisionRef.current;
+          const expectedShopId = restored.items[0].shop.id;
+          cartShopIdRef.current = expectedShopId;
+          deferredCartOwnerRef.current = null;
+          setCartItems(restored.items);
+          setCartOwnerUserId(resolvedUserId ?? restored.ownerUserId);
+          if (restored.pickupSlotId) {
+            const slotMatch = MOBILE_PICKUP_SLOTS.find((s) => s.id === restored.pickupSlotId);
+            if (slotMatch) setSelectedPickupSlot(slotMatch);
+          }
+          if (restored.pickupNotes) {
+            setPickupNotes(restored.pickupNotes);
+          }
+
+          // Background live inventory check guarded by shopId, cart revision, and auth epoch
+          void fetchShopById(expectedShopId)
+            .then((liveShop) => {
+              if (
+                !shouldApplyStartupRevalidation({
+                  active,
+                  bootRevision: hydratedRevision,
+                  currentRevision: cartRevisionRef.current,
+                  expectedShopId,
+                  currentShopId: cartShopIdRef.current,
+                  bootAuthEpoch,
+                  currentAuthEpoch: authEpochRef.current,
+                })
+              ) {
+                return;
+              }
+              const reconciled = reconcileCartWithLiveShop(restored.items, liveShop);
+              if (reconciled.changed) {
+                cartRevisionRef.current += 1;
+                cartShopIdRef.current = reconciled.items[0]?.shop.id ?? null;
+                setCartItems(reconciled.items);
+              }
+              if (reconciled.issues.length > 0) {
+                setCartFeedback(reconciled.issues[0]);
+              }
+            })
+            .catch(() => {
+              // Offline startup preserves valid local snapshot until checkout revalidation
+            });
+        } else if (restored.shouldClearStorage) {
+          await removeAppDataItem(MOBILE_CART_STORAGE_KEY);
         }
-        if (active) {
-          setAuthToken(token);
-          setAuthUser(me);
-        }
-      } catch (err) {
-        // Clear stored token only on explicit auth/role rejection; preserve session during transient offline starts
-        if (
-          err instanceof MobileApiError &&
-          (err.statusCode === 401 || err.statusCode === 403)
-        ) {
-          await removeSecureItem(TOKEN_KEY);
-        }
+      } catch {
+        await removeAppDataItem(MOBILE_CART_STORAGE_KEY);
       } finally {
-        if (active) setAuthLoading(false);
+        if (active) {
+          setCartHydrated(true);
+          setAuthLoading(false);
+        }
       }
     })();
 
@@ -202,6 +286,34 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!cartHydrated) return;
+    const effectRevision = cartRevisionRef.current;
+    if (cartItems.length === 0) {
+      if (deferredCartOwnerRef.current !== null) {
+        // Keep deferred offline authenticated cart on disk until user identity verifies or switches
+        return;
+      }
+      void removeAppDataItem(MOBILE_CART_STORAGE_KEY);
+      return;
+    }
+    deferredCartOwnerRef.current = null;
+    const payload: PersistedMobileCartPayload = {
+      version: 1,
+      ownerUserId: authUser?.id ?? cartOwnerUserId,
+      shopId: cartItems[0].shop.id,
+      items: cartItems,
+      pickupSlotId: selectedPickupSlot.id,
+      pickupNotes: pickupNotes.trim() ? pickupNotes : undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    void setAppDataItem(
+      MOBILE_CART_STORAGE_KEY,
+      JSON.stringify(payload),
+      () => cartRevisionRef.current === effectRevision,
+    );
+  }, [authUser?.id, cartHydrated, cartItems, cartOwnerUserId, pickupNotes, selectedPickupSlot.id]);
 
   const refreshOrders = useCallback(async () => {
     if (!authToken || authUser?.role !== UserRole.CUSTOMER) {
@@ -224,13 +336,55 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
     void refreshOrders();
   }, [refreshOrders]);
 
-  const signIn = useCallback(async (email: string, password: string): Promise<UserSummary> => {
-    const res = await loginUser(email.trim(), password);
-    setAuthToken(res.accessToken);
-    setAuthUser(res.user);
-    await setSecureItem(TOKEN_KEY, res.accessToken);
-    return res.user;
-  }, []);
+  const applyAuthenticatedCartIsolation = useCallback(
+    async (verifiedUserId: string) => {
+      authEpochRef.current += 1;
+      cartRevisionRef.current += 1;
+
+      if (cartOwnerUserId && cartOwnerUserId !== verifiedUserId) {
+        deferredCartOwnerRef.current = null;
+        cartShopIdRef.current = null;
+        setCartItems([]);
+        setPickupNotes('');
+        await removeAppDataItem(MOBILE_CART_STORAGE_KEY);
+      } else if (cartItems.length === 0 && deferredCartOwnerRef.current !== null) {
+        const storedCartRaw = await getAppDataItem(MOBILE_CART_STORAGE_KEY);
+        const recovered = parsePersistedMobileCart(storedCartRaw, verifiedUserId);
+        deferredCartOwnerRef.current = null;
+        if (recovered.items.length > 0) {
+          cartRevisionRef.current += 1;
+          cartShopIdRef.current = recovered.items[0].shop.id;
+          setCartItems(recovered.items);
+          if (recovered.pickupSlotId) {
+            const slotMatch = MOBILE_PICKUP_SLOTS.find((s) => s.id === recovered.pickupSlotId);
+            if (slotMatch) setSelectedPickupSlot(slotMatch);
+          }
+          if (recovered.pickupNotes) {
+            setPickupNotes(recovered.pickupNotes);
+          }
+        } else if (recovered.shouldClearStorage) {
+          await removeAppDataItem(MOBILE_CART_STORAGE_KEY);
+        }
+      } else {
+        deferredCartOwnerRef.current = null;
+      }
+
+      setCartOwnerUserId(verifiedUserId);
+    },
+    [cartItems.length, cartOwnerUserId],
+  );
+
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<UserSummary> => {
+      const res = await loginUser(email.trim(), password);
+      setAuthToken(res.accessToken);
+      setAuthUser(res.user);
+      await setSecureItem(TOKEN_KEY, res.accessToken);
+      await applyAuthenticatedCartIsolation(res.user.id);
+      return res.user;
+    },
+    [applyAuthenticatedCartIsolation],
+  );
 
   const registerAccount = useCallback(
     async (fullName: string, email: string, password: string): Promise<UserSummary> => {
@@ -238,17 +392,27 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
       setAuthToken(res.accessToken);
       setAuthUser(res.user);
       await setSecureItem(TOKEN_KEY, res.accessToken);
+      await applyAuthenticatedCartIsolation(res.user.id);
       return res.user;
     },
-    [],
+    [applyAuthenticatedCartIsolation],
   );
 
   const signOut = useCallback(async () => {
+    authEpochRef.current += 1;
+    cartRevisionRef.current += 1;
+    deferredCartOwnerRef.current = null;
+    cartShopIdRef.current = null;
     setAuthToken(null);
     setAuthUser(null);
     setOrders([]);
     setLastCreatedOrder(null);
+    setCartItems([]);
+    setCartOwnerUserId(null);
+    setPickupNotes('');
+    setCartFeedback(null);
     await removeSecureItem(TOKEN_KEY);
+    await removeAppDataItem(MOBILE_CART_STORAGE_KEY);
   }, []);
 
   const selectedCity = useMemo(
@@ -345,14 +509,14 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
         trimmed,
         ...prev.filter((item) => item.toLowerCase() !== trimmed.toLowerCase()),
       ].slice(0, 5);
-      void setSecureItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+      void setAppDataItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
 
   const clearRecentSearches = useCallback(() => {
     setRecentSearches([]);
-    void removeSecureItem(RECENT_SEARCHES_KEY);
+    void removeAppDataItem(RECENT_SEARCHES_KEY);
   }, []);
 
   const addToCart = useCallback(
@@ -360,6 +524,9 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
       setCartFeedback(null);
       const outcome = applyAddToCart(cartItems, product, shop);
       if (outcome.kind === 'added') {
+        cartRevisionRef.current += 1;
+        cartShopIdRef.current = outcome.items[0]?.shop.id ?? null;
+        deferredCartOwnerRef.current = null;
         setCartItems(outcome.items);
         setCartFeedback(`Added ${product.name} to cart.`);
         return true;
@@ -382,6 +549,9 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
     if (!shopConflict) return;
     const outcome = applyAddToCart([], shopConflict.incomingProduct, shopConflict.incomingShop);
     if (outcome.kind === 'added') {
+      cartRevisionRef.current += 1;
+      cartShopIdRef.current = outcome.items[0]?.shop.id ?? null;
+      deferredCartOwnerRef.current = null;
       setCartItems(outcome.items);
       setCartFeedback(`Switched cart to ${shopConflict.incomingShop.name}.`);
     }
@@ -393,12 +563,22 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateItemQuantity = useCallback((productId: string, delta: number) => {
-    setCartItems((prev) => applyUpdateCartQuantity(prev, productId, delta));
+    cartRevisionRef.current += 1;
+    deferredCartOwnerRef.current = null;
+    setCartItems((prev) => {
+      const next = applyUpdateCartQuantity(prev, productId, delta);
+      cartShopIdRef.current = next[0]?.shop.id ?? null;
+      return next;
+    });
   }, []);
 
   const clearCart = useCallback(() => {
+    cartRevisionRef.current += 1;
+    deferredCartOwnerRef.current = null;
+    cartShopIdRef.current = null;
     setCartItems([]);
     setPickupNotes('');
+    void removeAppDataItem(MOBILE_CART_STORAGE_KEY);
   }, []);
 
   const selectPickupSlotById = useCallback((slotId: string) => {
@@ -419,9 +599,21 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Your cart is empty.');
     }
 
+    // Revalidate live shop open state, product availability, and stock count prior to order creation
+    const liveShop = await fetchShopById(cartItems[0].shop.id);
+    const reconciled = reconcileCartWithLiveShop(cartItems, liveShop);
+    if (reconciled.changed) {
+      cartRevisionRef.current += 1;
+      cartShopIdRef.current = reconciled.items[0]?.shop.id ?? null;
+      setCartItems(reconciled.items);
+    }
+    if (reconciled.issues.length > 0) {
+      throw new Error(reconciled.issues[0]);
+    }
+
     const order = await createCustomerOrder(authToken, {
-      shopId: cartItems[0].shop.id,
-      items: cartItems.map((item) => ({
+      shopId: liveShop.id,
+      items: reconciled.items.map((item) => ({
         productId: item.product.id,
         quantity: item.quantity,
       })),
@@ -430,10 +622,14 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
       notes: pickupNotes.trim() || undefined,
     });
 
+    cartRevisionRef.current += 1;
+    cartShopIdRef.current = null;
+    deferredCartOwnerRef.current = null;
     setLastCreatedOrder(order);
     setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
     setCartItems([]);
     setPickupNotes('');
+    await removeAppDataItem(MOBILE_CART_STORAGE_KEY);
     return order;
   }, [authToken, authUser, cartItems, pickupNotes, selectedPickupSlot]);
 

@@ -182,6 +182,15 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
     await page.getByTestId('mobile-view-cart-btn').click();
     await expect(page.getByTestId('mobile-cart-total')).toHaveText('₹440');
 
+    // 5b. Verify persisted cart survives full reload without storing tokens in app cart key
+    const persistedGuestRaw = await page.evaluate(() =>
+      localStorage.getItem('quickpick_mobile_cart_v1'),
+    );
+    expect(persistedGuestRaw).toBeTruthy();
+    expect(persistedGuestRaw).not.toContain('accessToken');
+    await page.reload();
+    await expect(page.getByTestId('mobile-cart-total')).toHaveText('₹440');
+
     // 6. Attempt checkout signed out -> navigates to Auth -> Sign in as Customer
     await page.getByTestId('mobile-checkout-submit').click();
     await expect(page.getByTestId('mobile-auth-email')).toBeVisible();
@@ -202,8 +211,12 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
 
     await page.getByTestId('mobile-checkout-submit').click();
 
-    // 8. Verify Order Confirmation & 6-digit Pickup Verification Code (Light theme)
+    // 8. Verify cart cleared after checkout & Order Confirmation & 6-digit Pickup Verification Code (Light theme)
     await expect(page.getByTestId('mobile-order-confirmation-card')).toBeVisible();
+    const persistedAfterCheckout = await page.evaluate(() =>
+      localStorage.getItem('quickpick_mobile_cart_v1'),
+    );
+    expect(persistedAfterCheckout).toBeNull();
     const orderNumber = (await page.getByTestId('mobile-order-number').innerText()).trim();
     expect(orderNumber).toMatch(/^QP-/);
     const pickupCode = (await page.getByTestId('mobile-pickup-code').innerText()).trim();
@@ -243,8 +256,54 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
       fullPage: true,
     });
 
+    // 10b. Verify authenticated cart persists across reload and late background revalidation never resurrects cart on logout
+    await page.getByTestId('tab-home').last().click();
+    await page.getByTestId('mobile-shop-card-shop-hearth-crumb').first().click();
+    await expect(page.getByTestId('mobile-add-product-prod-hc-1')).toBeVisible();
+    await page.getByTestId('mobile-add-product-prod-hc-1').click();
+    await page.getByTestId('mobile-view-cart-btn').click();
+    await expect(page.getByTestId('mobile-cart-total')).toHaveText('₹220');
+
+    let releaseBootShopFetch!: () => void;
+    let resolveBootContinue!: () => void;
+    const bootContinueDone = new Promise<void>((resolve) => {
+      resolveBootContinue = resolve;
+    });
+    let bootFetchHeld = false;
+    const shopRouteHandler = async (route: import('@playwright/test').Route) => {
+      if (!bootFetchHeld && route.request().method() === 'GET') {
+        bootFetchHeld = true;
+        await new Promise<void>((resolve) => {
+          releaseBootShopFetch = resolve;
+        });
+        await route.continue();
+        resolveBootContinue();
+        return;
+      }
+      await route.continue();
+    };
+    await page.route('**/api/shops/shop-hearth-crumb', shopRouteHandler);
+
+    await page.reload();
+    await expect(page.getByTestId('mobile-cart-total')).toHaveText('₹220');
+
+    await page.getByTestId('tab-profile').last().click();
     await page.getByTestId('mobile-logout-btn').click();
     await expect(page.getByTestId('mobile-signin-nav-btn')).toBeVisible();
+
+    // Release delayed startup fetchShopById strictly after logout completed
+    if (bootFetchHeld && releaseBootShopFetch) {
+      releaseBootShopFetch();
+      await bootContinueDone;
+    }
+    await page.unroute('**/api/shops/shop-hearth-crumb', shopRouteHandler);
+
+    await page.getByTestId('tab-cart').last().click();
+    await expect(page.getByTestId('mobile-cart-empty')).toBeVisible();
+    const persistedAfterLogout = await page.evaluate(() =>
+      localStorage.getItem('quickpick_mobile_cart_v1'),
+    );
+    expect(persistedAfterLogout).toBeNull();
 
     await page.getByTestId('tab-orders').last().click();
     await expect(page.getByTestId('mobile-orders-signin-prompt')).toBeVisible();
@@ -252,5 +311,56 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
     expect(pageErrors, `Page errors: ${pageErrors.join(' | ')}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
     expect(failedResponses, `Failed HTTP responses: ${failedResponses.join(' | ')}`).toEqual([]);
+  });
+
+  test('offline startup preserves authenticated cart on disk without exposing before identity verifies', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+
+    // Sign in and add 1 item to authenticated cart
+    await page.getByTestId('tab-profile').last().click();
+    await page.getByTestId('mobile-signin-nav-btn').click();
+    await page.getByTestId('mobile-auth-email').fill('customer@quickpick.local');
+    await page.getByTestId('mobile-auth-password').fill('QuickPick@2026');
+    await page.getByTestId('mobile-auth-submit').click();
+    await expect(page.getByTestId('mobile-profile-card')).toBeVisible();
+
+    await page.getByTestId('tab-home').last().click();
+    await page.getByTestId('mobile-shop-card-shop-hearth-crumb').first().click();
+    await page.getByTestId('mobile-add-product-prod-hc-1').click();
+    await page.getByTestId('mobile-view-cart-btn').click();
+    await expect(page.getByTestId('mobile-cart-total')).toHaveText('₹220');
+
+    // Simulate offline startup where /api/auth/me cannot verify JWT over network
+    await page.route('**/api/auth/me', (route) => route.abort('failed'));
+    await page.reload();
+
+    // Unverified session hides cart UI cleanly while preserving stored owner cart on disk
+    await expect(page.getByTestId('mobile-cart-empty')).toBeVisible();
+    const savedOfflineRaw = await page.evaluate(() =>
+      localStorage.getItem('quickpick_mobile_cart_v1'),
+    );
+    expect(savedOfflineRaw).toBeTruthy();
+    expect(savedOfflineRaw).not.toContain('accessToken');
+    await page.unroute('**/api/auth/me');
+
+    // Recover identity by signing in -> preserved cart restores cleanly
+    await page.getByTestId('tab-profile').last().click();
+    await page.getByTestId('mobile-signin-nav-btn').click();
+    await page.getByTestId('mobile-auth-email').fill('customer@quickpick.local');
+    await page.getByTestId('mobile-auth-password').fill('QuickPick@2026');
+    await page.getByTestId('mobile-auth-submit').click();
+
+    await page.getByTestId('tab-cart').last().click();
+    await expect(page.getByTestId('mobile-cart-total')).toHaveText('₹220');
+
+    // Clean up session & persisted test cart
+    await page.getByTestId('tab-profile').last().click();
+    await page.getByTestId('mobile-logout-btn').click();
+    expect(
+      await page.evaluate(() => localStorage.getItem('quickpick_mobile_cart_v1')),
+    ).toBeNull();
   });
 });

@@ -11,9 +11,18 @@ const mockSecureStore = {
   deleteItemAsync: jest.fn(),
 };
 
+const mockFileSystem = {
+  documentDirectory: 'file:///app-docs/',
+  getInfoAsync: jest.fn(),
+  readAsStringAsync: jest.fn(),
+  writeAsStringAsync: jest.fn(),
+  deleteAsync: jest.fn(),
+};
+
 let mockPlatformOs: 'ios' | 'android' | 'web' = 'ios';
 
 jest.mock('expo-secure-store', () => mockSecureStore);
+jest.mock('expo-file-system', () => mockFileSystem);
 jest.mock('expo-constants', () => ({
   __esModule: true,
   default: { expoConfig: { hostUri: '192.168.1.42:8081' } },
@@ -31,8 +40,18 @@ import {
   applyAddToCart,
   applyUpdateCartQuantity,
   computeCartTotals,
+  parsePersistedMobileCart,
+  reconcileCartWithLiveShop,
+  shouldApplyStartupRevalidation,
 } from '../lib/cart-helpers';
-import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
+import {
+  getAppDataItem,
+  getSecureItem,
+  removeAppDataItem,
+  removeSecureItem,
+  setAppDataItem,
+  setSecureItem,
+} from '../lib/storage';
 import {
   MobileApiError,
   cancelCustomerOrder,
@@ -161,6 +180,232 @@ describe('Cart helpers & stock enforcement', () => {
     const first = applyAddToCart([], sourdoughProduct, demoShopA);
     if (first.kind !== 'added') throw new Error('Expected item added');
     expect(applyUpdateCartQuantity(first.items, sourdoughProduct.id, -1)).toEqual([]);
+  });
+
+  it('validates persisted cart JSON, enforces single-shop & account isolation, and clamps stock', () => {
+    expect(parsePersistedMobileCart('not-valid-json{', null).shouldClearStorage).toBe(true);
+    expect(parsePersistedMobileCart(JSON.stringify({ version: 99, items: [] }), null).shouldClearStorage).toBe(true);
+
+    const payload = JSON.stringify({
+      version: 1,
+      ownerUserId: 'user-a',
+      shopId: 'shop-a',
+      pickupSlotId: 'slot-1',
+      items: [
+        { product: sourdoughProduct, shop: demoShopA, quantity: 9 }, // exceeds stock 3 -> clamp to 3
+        {
+          product: { ...sourdoughProduct, id: 'prod-other', shopId: 'shop-b' },
+          shop: demoShopB,
+          quantity: 1,
+        },
+        {
+          product: { ...sourdoughProduct, id: 'prod-oos', isAvailable: false },
+          shop: demoShopA,
+          quantity: 1,
+        },
+      ],
+    });
+
+    // Reject restoring user-a cart for guest or user-b and clear invalid/other-user storage
+    const guestUnauthorized = parsePersistedMobileCart(payload, null);
+    expect(guestUnauthorized.items).toEqual([]);
+    expect(guestUnauthorized.shouldClearStorage).toBe(true);
+    expect(guestUnauthorized.deferredOwnerUserId).toBeNull();
+
+    const otherUser = parsePersistedMobileCart(payload, 'user-b');
+    expect(otherUser.items).toEqual([]);
+    expect(otherUser.shouldClearStorage).toBe(true);
+    expect(otherUser.deferredOwnerUserId).toBeNull();
+
+    // Offline startup with preserved JWT defers user-a cart safely without wiping storage or exposing items
+    const offlineDeferred = parsePersistedMobileCart(payload, null, {
+      preserveAuthenticatedOffline: true,
+    });
+    expect(offlineDeferred.items).toEqual([]);
+    expect(offlineDeferred.shouldClearStorage).toBe(false);
+    expect(offlineDeferred.deferredOwnerUserId).toBe('user-a');
+
+    // Restore cleanly for matching user-a with invalid/foreign items stripped and stock clamped
+    const restored = parsePersistedMobileCart(payload, 'user-a');
+    expect(restored.items).toHaveLength(1);
+    expect(restored.items[0].product.id).toBe('prod-1');
+    expect(restored.items[0].quantity).toBe(3);
+    expect(restored.pickupSlotId).toBe('slot-1');
+
+    // Guest cart (ownerUserId: null) can be adopted on login
+    const guestPayload = JSON.stringify({
+      version: 1,
+      ownerUserId: null,
+      shopId: 'shop-a',
+      items: [{ product: sourdoughProduct, shop: demoShopA, quantity: 2 }],
+    });
+    expect(parsePersistedMobileCart(guestPayload, 'user-b').items).toHaveLength(1);
+  });
+
+  it('revalidates cart items against live shop inventory before checkout', () => {
+    const items = [{ product: sourdoughProduct, shop: demoShopA, quantity: 3 }];
+
+    const closed = reconcileCartWithLiveShop(items, { ...demoShopA, isOpen: false, products: [sourdoughProduct] });
+    expect(closed.issues[0]).toContain('closed');
+
+    const shrunk = reconcileCartWithLiveShop(items, {
+      ...demoShopA,
+      products: [{ ...sourdoughProduct, stockCount: 1 }],
+    });
+    expect(shrunk.changed).toBe(true);
+    expect(shrunk.items[0].quantity).toBe(1);
+    expect(shrunk.issues[0]).toContain('Only 1');
+
+    const disabled = reconcileCartWithLiveShop(items, {
+      ...demoShopA,
+      products: [{ ...sourdoughProduct, isAvailable: false }],
+    });
+    expect(disabled.items).toEqual([]);
+    expect(disabled.issues[0]).toContain('no longer available');
+  });
+
+  it('guards startup background revalidation against cart edits, shop switches, and logout', () => {
+    expect(
+      shouldApplyStartupRevalidation({
+        active: true,
+        bootRevision: 1,
+        currentRevision: 1,
+        expectedShopId: 'shop-a',
+        currentShopId: 'shop-a',
+        bootAuthEpoch: 0,
+        currentAuthEpoch: 0,
+      }),
+    ).toBe(true);
+
+    // Reject if user modified cart before fetchShopById settled
+    expect(
+      shouldApplyStartupRevalidation({
+        active: true,
+        bootRevision: 1,
+        currentRevision: 2,
+        expectedShopId: 'shop-a',
+        currentShopId: 'shop-a',
+        bootAuthEpoch: 0,
+        currentAuthEpoch: 0,
+      }),
+    ).toBe(false);
+
+    // Reject if user logged out or switched accounts before fetchShopById settled
+    expect(
+      shouldApplyStartupRevalidation({
+        active: true,
+        bootRevision: 1,
+        currentRevision: 1,
+        expectedShopId: 'shop-a',
+        currentShopId: 'shop-a',
+        bootAuthEpoch: 0,
+        currentAuthEpoch: 1,
+      }),
+    ).toBe(false);
+
+    // Reject if cart was cleared or switched to another shop
+    expect(
+      shouldApplyStartupRevalidation({
+        active: true,
+        bootRevision: 1,
+        currentRevision: 1,
+        expectedShopId: 'shop-a',
+        currentShopId: null,
+        bootAuthEpoch: 0,
+        currentAuthEpoch: 0,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('Non-sensitive app data persistence', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('uses expo-file-system on native without touching SecureStore', async () => {
+    mockPlatformOs = 'android';
+    mockFileSystem.getInfoAsync.mockResolvedValue({ exists: true });
+    mockFileSystem.readAsStringAsync.mockResolvedValue('{"version":1}');
+
+    await setAppDataItem('quickpick_mobile_cart_v1', '{"version":1}');
+    const raw = await getAppDataItem('quickpick_mobile_cart_v1');
+    await removeAppDataItem('quickpick_mobile_cart_v1');
+
+    expect(mockFileSystem.writeAsStringAsync).toHaveBeenCalledWith(
+      'file:///app-docs/qp_app_quickpick_mobile_cart_v1.json',
+      '{"version":1}',
+    );
+    expect(raw).toBe('{"version":1}');
+    expect(mockFileSystem.deleteAsync).toHaveBeenCalledWith(
+      'file:///app-docs/qp_app_quickpick_mobile_cart_v1.json',
+      { idempotent: true },
+    );
+    expect(mockSecureStore.setItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('serializes rapid writes and deletes in FIFO order so clear/checkout never loses to slow write', async () => {
+    mockPlatformOs = 'android';
+    const order: string[] = [];
+    let releaseSlowWrite!: () => void;
+
+    mockFileSystem.writeAsStringAsync.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          order.push('write:start');
+          releaseSlowWrite = () => {
+            order.push('write:end');
+            resolve();
+          };
+        }),
+    );
+    mockFileSystem.deleteAsync.mockImplementationOnce(async () => {
+      order.push('delete:start');
+    });
+
+    const pWrite = setAppDataItem('quickpick_mobile_cart_v1', '{"version":1}');
+    const pDelete = removeAppDataItem('quickpick_mobile_cart_v1');
+
+    // Delete must wait in queue until slow write finishes
+    await Promise.resolve();
+    expect(mockFileSystem.deleteAsync).not.toHaveBeenCalled();
+
+    releaseSlowWrite();
+    await Promise.all([pWrite, pDelete]);
+
+    expect(order).toEqual(['write:start', 'write:end', 'delete:start']);
+  });
+
+  it('skips superseded queued writes after checkout or logout bumps revision', async () => {
+    mockPlatformOs = 'android';
+    let currentRevision = 1;
+    let releaseBlockingOp!: () => void;
+
+    mockFileSystem.deleteAsync
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseBlockingOp = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    // Hold queue briefly, queue stale write under rev=1, then bump rev=2 on checkout clear
+    const pBarrier = removeAppDataItem('quickpick_mobile_cart_v1');
+    await Promise.resolve();
+    const pStaleWrite = setAppDataItem(
+      'quickpick_mobile_cart_v1',
+      '{"stale":true}',
+      () => currentRevision === 1,
+    );
+    currentRevision = 2;
+    const pCheckoutDelete = removeAppDataItem('quickpick_mobile_cart_v1');
+
+    releaseBlockingOp();
+    await Promise.all([pBarrier, pStaleWrite, pCheckoutDelete]);
+
+    expect(mockFileSystem.writeAsStringAsync).not.toHaveBeenCalled();
+    expect(mockFileSystem.deleteAsync).toHaveBeenCalledTimes(2);
   });
 });
 
