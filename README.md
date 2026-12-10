@@ -184,9 +184,10 @@ npx.cmd --prefix apps/merchant-mobile expo export --platform web --output-dir di
 ## Demo & Portfolio Limitations
 
 1. **Pay-at-Pickup Only**: Quick Pick tracks reservation totals (`totalMinor`) for in-store settlement; no online card/UPI payment gateway or courier delivery dispatch is included in this MVP freeze.
-2. **Physical Hardware QA**: Automated verification ran across unit Jest suites, live PostgreSQL integration tests, Expo Web Playwright specs, and Android `--no-bytecode` bundle exports; live physical Android testing over ADB/Expo Go remains pending an attached phone.
-3. **Seeded Inventory Scope**: Initial city data seeds 5 Indian cities, 6 shops, and 17 products; searching unlisted cities or unavailable bundles triggers honest clarification prompts rather than fabricated results.
-4. **Windows Bytecode Export Note**: Windows Smart App Control can block local unsigned `hermesc.exe` bytecode spawning; use EAS Build (or Linux/macOS runners) for production `.aab`/`.apk` compilation, and switch in-memory rate limiting to Redis before multi-replica horizontal backend scaling.
+2. **Soft-Disable Product Policy (Historical Order Integrity)**: Merchants add, edit, restock, and toggle availability (`Enable` / `Disable` via `PATCH /api/products/:id`) rather than hard-deleting products (`DELETE /api/products/:id` is intentionally omitted). Because `OrderItem.productId` enforces `onDelete: Restrict` in PostgreSQL (`apps/api/prisma/schema.prisma`), soft-disabling hides discontinued items from customer storefronts while keeping all past order line items, receipts, and sales analytics intact.
+3. **Physical Hardware QA**: Automated verification ran across unit Jest suites, live PostgreSQL integration tests, Expo Web Playwright specs, and Android `--no-bytecode` bundle exports; live physical Android testing over ADB/Expo Go remains pending an attached phone.
+4. **Seeded Inventory Scope**: Initial city data seeds 5 Indian cities, 6 shops, and 17 products; searching unlisted cities or unavailable bundles triggers honest clarification prompts rather than fabricated results.
+5. **Windows Bytecode Export Note**: Windows Smart App Control can block local unsigned `hermesc.exe` bytecode spawning; use EAS Build (or Linux/macOS runners) for production `.aab`/`.apk` compilation, and switch in-memory rate limiting to Redis before multi-replica horizontal backend scaling.
 
 ---
 
