@@ -23,6 +23,15 @@ import {
 import { ShopCategory } from '@/types/customer';
 
 type SortOption = 'distance' | 'rating' | 'prep';
+type RadiusSelection = 'auto' | 'all' | 1 | 3 | 5 | 10;
+
+const RADIUS_OPTIONS: Array<{ label: string; value: 1 | 3 | 5 | 10 | 'all' }> = [
+  { label: '1 km', value: 1 },
+  { label: '3 km', value: 3 },
+  { label: '5 km', value: 5 },
+  { label: '10 km', value: 10 },
+  { label: 'All City', value: 'all' },
+];
 
 function CustomerDiscoveryContent() {
   const searchParams = useSearchParams();
@@ -39,6 +48,7 @@ function CustomerDiscoveryContent() {
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('distance');
   const [showAllCities, setShowAllCities] = useState(false);
+  const [radiusMode, setRadiusMode] = useState<RadiusSelection>('auto');
   const [activeIntent, setActiveIntent] = useState<StructuredSearchIntent | null>(() =>
     initialQuery.trim() ? parseNaturalLanguageQuery(initialQuery) : null,
   );
@@ -69,6 +79,7 @@ function CustomerDiscoveryContent() {
     setSearchQuery(queryText);
     setSubmittedQuery(trimmed);
     setActiveIntent(intent);
+    setRadiusMode('auto');
     if (intent.openOnly) {
       setOpenNowOnly(true);
     }
@@ -79,6 +90,8 @@ function CustomerDiscoveryContent() {
     setSearchQuery('');
     setSubmittedQuery('');
     setOpenNowOnly(false);
+    setRadiusMode('auto');
+    setShowAllCities(false);
     setActiveIntent(null);
     setSmartResult(null);
   };
@@ -87,6 +100,9 @@ function CustomerDiscoveryContent() {
     async (signal?: AbortSignal) => {
       setLoading(true);
       setError(null);
+      const explicitRadiusKm = typeof radiusMode === 'number' ? radiusMode : undefined;
+      const forceAllCity = radiusMode === 'all' || showAllCities;
+
       try {
         if (submittedQuery) {
           const aiResponse = await smartSearchCatalog(
@@ -97,6 +113,8 @@ function CustomerDiscoveryContent() {
               openOnly: openNowOnly ? true : undefined,
               lat: activeCoordinates?.latitude,
               lng: activeCoordinates?.longitude,
+              radiusKm: explicitRadiusKm,
+              allCities: forceAllCity ? true : undefined,
             },
             signal,
           );
@@ -116,6 +134,7 @@ function CustomerDiscoveryContent() {
             isOpen: openNowOnly ? true : undefined,
             lat: activeCoordinates?.latitude,
             lng: activeCoordinates?.longitude,
+            radiusKm: explicitRadiusKm,
             sort: sortBy,
           },
           signal,
@@ -192,6 +211,7 @@ function CustomerDiscoveryContent() {
       activeCoordinates?.latitude,
       activeCoordinates?.longitude,
       openNowOnly,
+      radiusMode,
       selectPickupSlotById,
       selectedCategory,
       selectedCity?.id,
@@ -208,6 +228,13 @@ function CustomerDiscoveryContent() {
     return () => controller.abort();
   }, [loadShops]);
 
+  const effectiveRadiusDisplay = useMemo(() => {
+    if (radiusMode === 'all' || showAllCities) return 'all' as const;
+    if (typeof radiusMode === 'number') return radiusMode;
+    const aiRadius = smartResult?.intent.radiusKm ?? activeIntent?.radiusKm;
+    return aiRadius ?? ('all' as const);
+  }, [activeIntent?.radiusKm, radiusMode, showAllCities, smartResult?.intent.radiusKm]);
+
   const displayedShops = useMemo(() => {
     if (smartResult) {
       const items = [...smartResult.shops];
@@ -219,6 +246,10 @@ function CustomerDiscoveryContent() {
       return items.map((match) => ({
         shop: match.shop,
         matchingProducts: match.matchedProducts,
+        bundleMatchLabel:
+          match.matchedItemTerms && match.matchedItemTerms.length >= 2
+            ? `All ${match.matchedItemTerms.length} items in stock (${match.matchedItemTerms.join(' + ')})`
+            : undefined,
       }));
     }
 
@@ -227,13 +258,13 @@ function CustomerDiscoveryContent() {
       const products = shop.products ?? [];
       const matchingProducts = queryTerm
         ? products.filter(
-            (p) =>
-              p.name.toLowerCase().includes(queryTerm) ||
-              (p.description ?? '').toLowerCase().includes(queryTerm) ||
-              p.category.toLowerCase().includes(queryTerm),
-          )
+          (p) =>
+            p.name.toLowerCase().includes(queryTerm) ||
+            (p.description ?? '').toLowerCase().includes(queryTerm) ||
+            p.category.toLowerCase().includes(queryTerm),
+        )
         : [];
-      return { shop, matchingProducts };
+      return { shop, matchingProducts, bundleMatchLabel: undefined };
     });
   }, [activeIntent?.productQuery, searchQuery, shops, smartResult, sortBy]);
 
@@ -279,11 +310,10 @@ function CustomerDiscoveryContent() {
                   key={category}
                   type="button"
                   onClick={() => setSelectedCategory(category)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? 'bg-fg text-canvas shadow-sm'
-                      : 'bg-surface-muted text-fg-secondary hover:text-fg'
-                  }`}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${active
+                    ? 'bg-fg text-canvas shadow-sm'
+                    : 'bg-surface-muted text-fg-secondary hover:text-fg'
+                    }`}
                 >
                   {category}
                 </button>
@@ -323,6 +353,33 @@ function CustomerDiscoveryContent() {
               <option value="rating">Sort: Highest rated</option>
             </select>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <span className="text-xs font-semibold text-fg-muted">Nearby Radius:</span>
+          {RADIUS_OPTIONS.map((opt) => {
+            const active = effectiveRadiusDisplay === opt.value;
+            return (
+              <button
+                key={String(opt.value)}
+                type="button"
+                data-testid={`radius-pill-${opt.value}`}
+                onClick={() => {
+                  setRadiusMode(opt.value);
+                  if (opt.value !== 'all' && showAllCities) {
+                    setShowAllCities(false);
+                  }
+                }}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-brand text-white shadow-sm'
+                    : 'bg-surface-muted text-fg-secondary hover:text-fg'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
       </Card>
 
@@ -396,11 +453,9 @@ function CustomerDiscoveryContent() {
             smartResult?.intent.clarificationPrompt
               ? smartResult.intent.clarificationPrompt
               : (smartResult ? smartResult.intent.productQuery : activeIntent?.productQuery)
-                ? `No currently seeded shops in ${
-                    showAllCities ? 'all cities' : selectedCity?.name ?? 'this city'
-                  } matched "${
-                    smartResult ? smartResult.intent.productQuery : activeIntent?.productQuery
-                  }". Try browsing all nearby shops or resetting filters.`
+                ? `No currently seeded shops in ${showAllCities ? 'all cities' : selectedCity?.name ?? 'this city'
+                } matched "${smartResult ? smartResult.intent.productQuery : activeIntent?.productQuery
+                }". Try browsing all nearby shops or resetting filters.`
                 : 'Try disabling "Open now", switching to all cities, or clearing filters.'
           }
           action={
@@ -418,11 +473,12 @@ function CustomerDiscoveryContent() {
         />
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {displayedShops.map(({ shop, matchingProducts }) => (
+          {displayedShops.map(({ shop, matchingProducts, bundleMatchLabel }) => (
             <ShopCard
               key={shop.id}
               shop={shop}
               highlightedProductNames={matchingProducts.map((p) => p.name)}
+              bundleMatchLabel={bundleMatchLabel}
             />
           ))}
         </div>

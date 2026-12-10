@@ -28,10 +28,13 @@ import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
 import {
   MerchantApiError,
   createMerchantProduct,
+  createMerchantShop,
+  fetchCities,
   fetchMerchantShops,
   loginMerchant,
   toggleMerchantShopOpen,
   updateMerchantOrderStatus,
+  updateMerchantShopProfile,
   verifyMerchantPickupCode,
 } from '../lib/api';
 
@@ -289,5 +292,46 @@ describe('Merchant API client & role/lifecycle protections', () => {
       .fn()
       .mockRejectedValueOnce(new TypeError('Network request failed')) as unknown as typeof fetch;
     await expect(fetchMerchantShops('m-jwt')).rejects.toMatchObject({ statusCode: 0 });
+  });
+
+  it('calls cities, shop onboarding creation, and shop profile update endpoints cleanly', async () => {
+    const mockFetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [{ id: 'bengaluru', name: 'Bengaluru' }],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'shop-new', name: 'New Pantry', status: 'PENDING_APPROVAL' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'shop-new', tagline: 'Updated tagline' }),
+      });
+    global.fetch = mockFetch as unknown as typeof fetch;
+
+    const cities = await fetchCities();
+    expect(cities).toHaveLength(1);
+
+    const created = await createMerchantShop('m-jwt', {
+      cityId: 'bengaluru',
+      name: 'New Pantry',
+      neighborhood: 'Indiranagar',
+      category: 'Grocery',
+      address: '10 100ft Rd',
+      latitude: 12.9716,
+      longitude: 77.5946,
+    });
+    expect(created.id).toBe('shop-new');
+
+    const updated = await updateMerchantShopProfile('m-jwt', 'shop-new', {
+      tagline: 'Updated tagline',
+    });
+    expect(updated.tagline).toBe('Updated tagline');
+    const [patchUrl, patchInit] = mockFetch.mock.calls[2] as [string, RequestInit];
+    expect(patchUrl).toMatch(/\/shops\/shop-new$/);
+    expect(patchInit.method).toBe('PATCH');
+    expect((patchInit.headers as Record<string, string>).Authorization).toBe('Bearer m-jwt');
   });
 });

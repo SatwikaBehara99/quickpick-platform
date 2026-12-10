@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ShopStatus } from '@quickpick/shared-types';
 import { calculateHaversineDistanceKm } from '../../common/utils/geo.util';
 import { ShopsService } from './shops.service';
@@ -95,5 +95,55 @@ describe('ShopsService', () => {
     await expect(
       shopsService.updateShopOpenStatus('shop-1', 'other-merchant', false),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('enforces ownership and prep window bounds on updateShopProfile', async () => {
+    mockPrisma.shop.findUnique.mockResolvedValue({
+      id: 'shop-1',
+      ownerId: 'owner-1',
+      prepMinutesMin: 10,
+      prepMinutesMax: 20,
+    });
+
+    await expect(
+      shopsService.updateShopProfile('shop-1', 'other-merchant', { name: 'Hack' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      shopsService.updateShopProfile('shop-1', 'owner-1', {
+        prepMinutesMin: 30,
+        prepMinutesMax: 15,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    mockPrisma.shop.update.mockResolvedValue({
+      id: 'shop-1',
+      ownerId: 'owner-1',
+      cityId: 'bengaluru',
+      name: 'Updated Name',
+      neighborhood: 'MG Road',
+      category: 'Bakery',
+      tagline: 'Fresh daily',
+      description: null,
+      address: '2 MG Road',
+      latitude: 12.975,
+      longitude: 77.6,
+      status: ShopStatus.APPROVED,
+      isOpen: true,
+      rating: 4.9,
+      reviewCount: 10,
+      prepMinutesMin: 10,
+      prepMinutesMax: 20,
+      openHours: '8-9',
+      pickupInstructions: 'Counter 1',
+      accentGradient: '',
+      createdAt: new Date('2026-12-08T10:00:00Z'),
+      products: [],
+    });
+
+    const updated = await shopsService.updateShopProfile('shop-1', 'owner-1', {
+      name: 'Updated Name',
+    });
+    expect(updated.name).toBe('Updated Name');
   });
 });

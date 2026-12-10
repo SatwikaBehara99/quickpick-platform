@@ -79,6 +79,21 @@ const STOP_WORDS = new Set([
   'on',
   'to',
   'by',
+  'within',
+  'inside',
+  'under',
+  'up',
+  'km',
+  'kms',
+  'kilometer',
+  'kilometers',
+  'radius',
+  'same',
+  'single',
+  'one',
+  'both',
+  'together',
+  'and',
   'tomorrow',
   'morning',
   'evening',
@@ -126,11 +141,11 @@ const CATEGORY_HINTS: Array<{ category: string; pattern: RegExp }> = [
   },
   {
     category: 'Produce',
-    pattern: /(milk|spinach|greens|fruit|fruits|juice|juices|produce|vegetable|vegetables)/,
+    pattern: /(milk|spinach|greens|fruit|fruits|apple|apples|juice|juices|produce|vegetable|vegetables)/,
   },
   {
     category: 'Grocery',
-    pattern: /(grocery|grocers|pantry|pasta|cheese|mozzarella|provisions|sweets|sweet|mirapakaya|bajji|bajjis)/,
+    pattern: /(grocery|grocers|pantry|pasta|cheese|mozzarella|provisions|sweets|sweet|eggs?|mirapakaya|bajji|bajjis)/,
   },
   {
     category: 'Pharmacy',
@@ -147,7 +162,12 @@ export function extractQuantityAndUnit(normalizedQuery: string): {
   quantity: number | null;
   unit: string | null;
 } {
-  const unitMatch = normalizedQuery.match(
+  const withoutRadius = normalizedQuery.replace(
+    /\b(?:within|inside|under|around|up to|radius(?:\s+of)?)\s*\d+(?:\.\d+)?\s*(?:km|kms|kilometers?)\b/gi,
+    ' ',
+  );
+
+  const unitMatch = withoutRadius.match(
     /\b(\d{1,3})\s*(kgs?|gms?|grams?|litres?|liters?|ml|pcs?|pieces?|dozen|boxes?|packs?|packets?|loaves?|loaf|cups?|bottles?|tubs?|slices?)\b/i,
   );
   if (unitMatch) {
@@ -164,16 +184,80 @@ export function extractQuantityAndUnit(normalizedQuery: string): {
     };
   }
 
-  const plainQtyMatch = normalizedQuery.match(/\b(\d{1,3})\s*(?:x\s*)?[a-z]/i);
+  const plainQtyMatch = withoutRadius.match(/\b(\d{1,3})\s*(?:x\s*)?[a-z]/i);
   if (plainQtyMatch) {
     return { quantity: Number(plainQtyMatch[1]), unit: null };
   }
 
-  if (/\bdozen\b/.test(normalizedQuery)) {
+  if (/\bdozen\b/.test(withoutRadius)) {
     return { quantity: 12, unit: 'dozen' };
   }
 
   return { quantity: null, unit: null };
+}
+
+/** Extracts explicit radius in km (e.g. "within 5 km") or defaults to 5 km for "near me"/"nearby" queries. */
+export function extractRadiusKm(normalizedQuery: string): number | null {
+  const explicitMatch =
+    normalizedQuery.match(
+      /\b(?:within|inside|under|around|up to|radius(?:\s+of)?)\s*(\d{1,2}(?:\.\d+)?)\s*(?:km|kms|kilometer|kilometers)\b/i,
+    ) ?? normalizedQuery.match(/\b(\d{1,2}(?:\.\d+)?)\s*(?:km|kms|kilometer|kilometers)\b/i);
+
+  if (explicitMatch) {
+    const num = Number(explicitMatch[1]);
+    if (Number.isFinite(num) && num >= 1 && num <= 50) {
+      return Math.round(num * 10) / 10;
+    }
+  }
+
+  if (/\b(near me|nearby|around me)\b/i.test(normalizedQuery)) {
+    return 5;
+  }
+
+  return null;
+}
+
+/** Splits conjunctions ("bread and eggs from the same shop") into clean normalized item phrases. */
+export function extractRequestedItems(
+  rawQuery: string,
+  strippedLocationTokens: Set<string>,
+): string[] {
+  const cleaned = rawQuery
+    .toLowerCase()
+    .replace(/\b(?:from|in|at)\s+(?:the\s+)?(?:same|one|a\s+single)\s+(?:shop|store)\b/gi, ' ')
+    .replace(/\b(?:within|inside|under|around|up to|radius(?:\s+of)?)\s*\d+(?:\.\d+)?\s*(?:km|kms|kilometers?)\b/gi, ' ')
+    .replace(/\b(?:near me|nearby|around me)\b/gi, ' ')
+    .replace(/\b(?:for\s+)?(?:tomorrow(?:\s+morning)?|today|evening|afternoon|tonight|asap|now)\b/gi, ' ')
+    .replace(/[₹.?!]/g, ' ');
+
+  if (!/\b(?:and|&)\b|,/.test(cleaned)) {
+    return [];
+  }
+
+  const categoryOnlyWords = new Set(['bakery', 'cafe', 'pharmacy', 'grocery', 'produce']);
+  const clauses = cleaned.split(/\s*(?:\band\b|&|,)\s*/);
+  const items: string[] = [];
+
+  for (const clause of clauses) {
+    const tokens = clause
+      .trim()
+      .split(/\s+/)
+      .filter((token) => {
+        if (!token || token.length < 2) return false;
+        if (/^\d+$/.test(token)) return false;
+        if (KNOWN_UNITS.has(token)) return false;
+        if (STOP_WORDS.has(token)) return false;
+        if (strippedLocationTokens.has(token)) return false;
+        if (categoryOnlyWords.has(token)) return false;
+        return true;
+      });
+    const phrase = tokens.join(' ').trim();
+    if (phrase && !items.includes(phrase)) {
+      items.push(phrase);
+    }
+  }
+
+  return items.length >= 2 ? items.slice(0, 6) : [];
 }
 
 /** Matches an explicit city/neighborhood or detects an unlisted named place cleanly. */
@@ -231,7 +315,11 @@ export function resolveCityOrLocation(
   if (explicitPlaceMatch) {
     const candidate = explicitPlaceMatch[1].trim();
     const lowerCandidate = candidate.toLowerCase();
-    if (!/\b(morning|evening|afternoon|tonight|today|tomorrow)\b/.test(lowerCandidate)) {
+    if (
+      !/\b(morning|evening|afternoon|tonight|today|tomorrow|km|kms|kilometers?|same shop|same store)\b/.test(
+        lowerCandidate,
+      )
+    ) {
       lowerCandidate.split(/\s+/).forEach((t) => strippedLocationTokens.add(t));
       return {
         cityId: null,
@@ -259,6 +347,7 @@ export function parseDeterministicIntent(
   const normalized = cleaned.toLowerCase();
 
   const { quantity, unit } = extractQuantityAndUnit(normalized);
+  const radiusKm = extractRadiusKm(normalized);
 
   let category: string | null = null;
   for (const hint of CATEGORY_HINTS) {
@@ -269,6 +358,7 @@ export function parseDeterministicIntent(
   }
 
   const location = resolveCityOrLocation(cleaned, normalized, cities);
+  const requestedItems = extractRequestedItems(cleaned, location.strippedLocationTokens);
 
   let pickupPreference: string | null = null;
   let pickupSlotId: string | null = null;
@@ -305,10 +395,15 @@ export function parseDeterministicIntent(
 
   const categoryOnlyWords = new Set(['bakery', 'cafe', 'pharmacy', 'grocery', 'produce']);
   const productTokens = tokens.filter((t) => !categoryOnlyWords.has(t));
-  const productQuery = productTokens.join(' ');
+  const productQuery =
+    requestedItems.length >= 2 ? requestedItems.join(', ') : productTokens.join(' ');
   const keywords = Array.from(new Set(tokens));
 
-  const isAmbiguous = productQuery.length === 0 && category === null && location.locationPreference === null;
+  const isAmbiguous =
+    productQuery.length === 0 &&
+    category === null &&
+    location.locationPreference === null &&
+    radiusKm === null;
   const needsClarification = isAmbiguous;
   const clarificationPrompt = isAmbiguous
     ? 'Try naming an item or shop category (for example: "sourdough bread", "iced oat latte", or "nearby bakery").'
@@ -320,12 +415,14 @@ export function parseDeterministicIntent(
     rawQuery: cleaned,
     productQuery,
     keywords,
+    requestedItems,
     quantity,
     unit,
     category,
     cityId: location.cityId,
     cityName: location.cityName,
     locationPreference: location.locationPreference,
+    radiusKm,
     pickupPreference,
     pickupSlotId,
     openOnly,

@@ -116,13 +116,28 @@ test.describe('Quick Pick Gemini AI Smart Search QA', () => {
       'Gemini · gemini-2.5-flash',
     );
     await expect(page.getByTestId('search-intent-preview')).toContainText(
-      'Pickup: Tomorrow Morning',
+      /Pickup: Tomorrow Morning/i,
     );
     await expect(page.getByTestId('smart-matched-products')).toContainText(
       'A2 Glass-Bottle Milk',
     );
 
     await page.unroute('**/api/ai/smart-search');
+
+    // 3b. Configurable 3 km vs 5 km nearby radius filtering (GreenBasket is ~4.8 km from Bengaluru center) & same-shop multi-product search
+    await page.getByTestId('radius-pill-3').click();
+    await expect(page.getByTestId('shop-card-shop-greenbasket')).toHaveCount(0);
+    await page.getByTestId('radius-pill-5').click();
+    await expect(page.getByTestId('shop-card-shop-greenbasket')).toBeVisible();
+    await page.getByTestId('radius-pill-all').click();
+
+    await page
+      .getByTestId('natural-search-input')
+      .fill('I need sourdough and babka from the same shop');
+    await page.getByTestId('natural-search-submit').click();
+    await expect(page.getByTestId('shop-card-shop-hearth-crumb')).toContainText(
+      'All 2 items in stock (sourdough + babka)',
+    );
 
     // 4. Mobile responsive check
     await setTheme(page, 'dark');

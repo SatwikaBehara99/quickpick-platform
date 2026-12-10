@@ -1,5 +1,6 @@
 import {
   AuthResponse,
+  CitySummary,
   MerchantDashboardSummary,
   OrderStatus,
   OrderSummary,
@@ -182,6 +183,60 @@ export function createMerchantProduct(
 ): Promise<ProductSummary> {
   return request<ProductSummary>(`/shops/${encodeURIComponent(shopId)}/products`, {
     method: 'POST',
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface CreateMerchantShopPayload {
+  cityId: string;
+  name: string;
+  neighborhood: string;
+  category: string;
+  tagline?: string;
+  description?: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  prepMinutesMin?: number;
+  prepMinutesMax?: number;
+  openHours?: string;
+  pickupInstructions?: string;
+}
+
+export interface UpdateMerchantShopProfilePayload {
+  name?: string;
+  address?: string;
+  tagline?: string;
+  description?: string;
+  openHours?: string;
+  pickupInstructions?: string;
+  prepMinutesMin?: number;
+  prepMinutesMax?: number;
+}
+
+export function fetchCities(): Promise<CitySummary[]> {
+  return request<CitySummary[]>('/cities');
+}
+
+export function createMerchantShop(
+  token: string,
+  payload: CreateMerchantShopPayload,
+): Promise<ShopSummary> {
+  return request<ShopSummary>('/shops', {
+    method: 'POST',
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateMerchantShopProfile(
+  token: string,
+  shopId: string,
+  payload: UpdateMerchantShopProfilePayload,
+): Promise<ShopSummary> {
+  return request<ShopSummary>(`/shops/${encodeURIComponent(shopId)}`, {
+    method: 'PATCH',
     token,
     body: JSON.stringify(payload),
   });

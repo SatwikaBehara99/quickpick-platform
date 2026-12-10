@@ -55,4 +55,22 @@ export class SmartSearchDto {
   @Min(-180)
   @Max(180)
   lng?: number;
+
+  @ApiPropertyOptional({ example: 5, description: 'Nearby radius filter in km (1-50)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  @Max(50)
+  radiusKm?: number;
+
+  @ApiPropertyOptional({ example: false, description: 'When true, disables default nearby radius filter' })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === 'true' || value === true) return true;
+    if (value === 'false' || value === false) return false;
+    return undefined;
+  })
+  @IsBoolean()
+  allCities?: boolean;
 }

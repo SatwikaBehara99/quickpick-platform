@@ -199,8 +199,20 @@ test.describe('Quick Pick Merchant Dashboard QA', () => {
       fullPage: true,
     });
 
-    // 6. Shop Settings: Toggle Closed & Back Open
+    // 6. Shop Settings: Edit Shop Profile + Toggle Closed & Back Open
     await page.getByTestId('merchant-nav-shop').click();
+    await page.getByTestId('edit-shop-profile-btn').click();
+    const taglineInput = page.getByTestId('shop-form-tagline');
+    await expect(taglineInput).toBeVisible();
+    const originalTagline = await taglineInput.inputValue();
+    await taglineInput.fill('Handcrafted sourdough loaves & warm pastries');
+    await page.getByTestId('save-shop-profile-btn').click();
+    await expect(page.getByText('Handcrafted sourdough loaves & warm pastries')).toBeVisible();
+
+    await page.getByTestId('edit-shop-profile-btn').click();
+    await page.getByTestId('shop-form-tagline').fill(originalTagline);
+    await page.getByTestId('save-shop-profile-btn').click();
+
     await page.getByTestId('shop-settings-toggle').click();
     await expect(page.getByTestId('shop-settings-toggle')).toHaveText('Set Shop Open');
     await page.getByTestId('shop-settings-toggle').click();

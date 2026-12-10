@@ -1,4 +1,5 @@
 import {
+  CitySummary,
   MerchantDashboardSummary,
   OrderStatus,
   OrderSummary,
@@ -7,9 +8,21 @@ import {
   UserRole,
   UserSummary,
 } from '@quickpick/shared-types';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { AppState } from 'react-native';
 import {
+  CreateMerchantShopPayload,
   createMerchantProduct,
+  createMerchantShop,
+  fetchCities,
   fetchMe,
   fetchMerchantOrders,
   fetchMerchantShops,
@@ -19,6 +32,8 @@ import {
   toggleMerchantShopOpen,
   updateMerchantOrderStatus,
   updateMerchantProduct,
+  updateMerchantShopProfile,
+  UpdateMerchantShopProfilePayload,
   verifyMerchantPickupCode,
 } from '../lib/api';
 import { ValidatedProductPayload } from '../lib/format';
@@ -32,6 +47,7 @@ interface MerchantAppContextValue {
   authUser: UserSummary | null;
   authLoading: boolean;
   shops: ShopSummary[];
+  cities: CitySummary[];
   activeShop: ShopSummary | null;
   selectedShopId: string;
   setSelectedShopId: (shopId: string) => void;
@@ -46,6 +62,11 @@ interface MerchantAppContextValue {
   changeOrderStatus: (orderId: string, status: OrderStatus) => Promise<OrderSummary>;
   verifyPickupCode: (pickupCode: string) => Promise<OrderSummary>;
   toggleShopOpen: () => Promise<ShopSummary | null>;
+  createShop: (payload: CreateMerchantShopPayload) => Promise<ShopSummary>;
+  updateShopProfile: (
+    shopId: string,
+    payload: UpdateMerchantShopProfilePayload,
+  ) => Promise<ShopSummary>;
   saveProduct: (
     payload: ValidatedProductPayload,
     editingProductId?: string,
@@ -184,6 +205,44 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
     }
   }, [authToken, authUser?.role, refreshDashboard]);
 
+  const [cities, setCities] = useState<CitySummary[]>([]);
+  const pollingInFlightRef = useRef(false);
+
+  useEffect(() => {
+    void fetchCities()
+      .then((list) => setCities(list))
+      .catch(() => {
+        // Non-blocking fallback when offline during startup
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!authToken || authUser?.role !== UserRole.MERCHANT) {
+      return;
+    }
+
+    let appActive = AppState.currentState === 'active';
+    const sub = AppState.addEventListener('change', (nextState) => {
+      appActive = nextState === 'active';
+    });
+
+    const intervalId = setInterval(() => {
+      if (!appActive) return;
+      const webDoc = (globalThis as { document?: { hidden?: boolean } }).document;
+      if (webDoc?.hidden) return;
+      if (pollingInFlightRef.current) return;
+      pollingInFlightRef.current = true;
+      void refreshDashboard(true).finally(() => {
+        pollingInFlightRef.current = false;
+      });
+    }, 20000);
+
+    return () => {
+      clearInterval(intervalId);
+      sub.remove();
+    };
+  }, [authToken, authUser?.role, refreshDashboard]);
+
   const signIn = useCallback(async (email: string, password: string): Promise<UserSummary> => {
     const auth = await loginMerchant(email, password);
     await setSecureItem(MERCHANT_TOKEN_KEY, auth.accessToken);
@@ -267,12 +326,37 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
     [authToken, refreshDashboard],
   );
 
+  const createShop = useCallback(
+    async (payload: CreateMerchantShopPayload): Promise<ShopSummary> => {
+      if (!authToken) throw new Error('Merchant authentication required.');
+      const created = await createMerchantShop(authToken, payload);
+      await refreshDashboard(true);
+      setSelectedShopId(created.id);
+      return created;
+    },
+    [authToken, refreshDashboard, setSelectedShopId],
+  );
+
+  const updateShopProfile = useCallback(
+    async (
+      shopId: string,
+      payload: UpdateMerchantShopProfilePayload,
+    ): Promise<ShopSummary> => {
+      if (!authToken) throw new Error('Merchant authentication required.');
+      const updated = await updateMerchantShopProfile(authToken, shopId, payload);
+      await refreshDashboard(true);
+      return updated;
+    },
+    [authToken, refreshDashboard],
+  );
+
   const value = useMemo<MerchantAppContextValue>(
     () => ({
       authToken,
       authUser,
       authLoading,
       shops,
+      cities,
       activeShop,
       selectedShopId,
       setSelectedShopId,
@@ -287,6 +371,8 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       changeOrderStatus,
       verifyPickupCode,
       toggleShopOpen,
+      createShop,
+      updateShopProfile,
       saveProduct,
       toggleProductAvailability,
     }),
@@ -296,6 +382,8 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       authToken,
       authUser,
       changeOrderStatus,
+      cities,
+      createShop,
       dataError,
       dataLoading,
       orders,
@@ -309,6 +397,7 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       summary,
       toggleProductAvailability,
       toggleShopOpen,
+      updateShopProfile,
       verifyPickupCode,
     ],
   );

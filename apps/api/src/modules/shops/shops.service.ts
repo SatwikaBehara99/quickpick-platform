@@ -16,6 +16,7 @@ import { calculateHaversineDistanceKm } from '../../common/utils/geo.util';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateShopDto } from './dto/create-shop.dto';
 import { ListShopsQueryDto } from './dto/list-shops.query.dto';
+import { UpdateShopProfileDto } from './dto/update-shop-profile.dto';
 
 @Injectable()
 export class ShopsService {
@@ -188,6 +189,14 @@ export class ShopsService {
       throw new BadRequestException('Invalid latitude or longitude.');
     }
 
+    const prepMin = dto.prepMinutesMin ?? 10;
+    const prepMax = dto.prepMinutesMax ?? 20;
+    if (prepMin > prepMax) {
+      throw new BadRequestException(
+        'Minimum preparation minutes cannot exceed maximum preparation minutes.',
+      );
+    }
+
     const city = await this.prisma.city.findUnique({
       where: { id: dto.cityId },
     });
@@ -209,8 +218,8 @@ export class ShopsService {
         longitude: dto.longitude,
         status: ShopStatus.PENDING_APPROVAL,
         isOpen: dto.isOpen ?? true,
-        prepMinutesMin: dto.prepMinutesMin ?? 10,
-        prepMinutesMax: dto.prepMinutesMax ?? 20,
+        prepMinutesMin: prepMin,
+        prepMinutesMax: prepMax,
         openHours: dto.openHours?.trim() ?? '9:00 AM – 9:00 PM',
         pickupInstructions:
           dto.pickupInstructions?.trim() ??
@@ -223,6 +232,66 @@ export class ShopsService {
     });
 
     return this.toShopSummary(created, 0);
+  }
+
+  async updateShopProfile(
+    shopId: string,
+    ownerId: string,
+    dto: UpdateShopProfileDto,
+  ): Promise<ShopSummary> {
+    const existing = await this.prisma.shop.findUnique({
+      where: { id: shopId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Shop not found.');
+    }
+    if (existing.ownerId !== ownerId) {
+      throw new ForbiddenException('You do not own this shop.');
+    }
+
+    const nextPrepMin = dto.prepMinutesMin ?? existing.prepMinutesMin;
+    const nextPrepMax = dto.prepMinutesMax ?? existing.prepMinutesMax;
+    if (nextPrepMin > nextPrepMax) {
+      throw new BadRequestException(
+        'Minimum preparation minutes cannot exceed maximum preparation minutes.',
+      );
+    }
+
+    const updated = await this.prisma.shop.update({
+      where: { id: shopId },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.category !== undefined ? { category: dto.category.trim() } : {}),
+        ...(dto.neighborhood !== undefined
+          ? { neighborhood: dto.neighborhood.trim() }
+          : {}),
+        ...(dto.tagline !== undefined ? { tagline: dto.tagline.trim() } : {}),
+        ...(dto.description !== undefined
+          ? { description: dto.description.trim() || null }
+          : {}),
+        ...(dto.address !== undefined ? { address: dto.address.trim() } : {}),
+        ...(dto.prepMinutesMin !== undefined
+          ? { prepMinutesMin: dto.prepMinutesMin }
+          : {}),
+        ...(dto.prepMinutesMax !== undefined
+          ? { prepMinutesMax: dto.prepMinutesMax }
+          : {}),
+        ...(dto.openHours !== undefined
+          ? { openHours: dto.openHours.trim() }
+          : {}),
+        ...(dto.pickupInstructions !== undefined
+          ? { pickupInstructions: dto.pickupInstructions.trim() }
+          : {}),
+      },
+      include: {
+        city: true,
+        products: {
+          orderBy: { name: 'asc' },
+        },
+      },
+    });
+
+    return this.toShopSummary(updated, 0);
   }
 
   async updateShopOpenStatus(

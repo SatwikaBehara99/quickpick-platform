@@ -1,11 +1,12 @@
 'use client';
 
 import { ProductSummary, ShopSummary } from '@quickpick/shared-types';
-import React from 'react';
+import React, { useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ShoppingBagIcon } from '@/components/ui/Icons';
 import { formatPriceMinor } from '@/data/demo-customer-data';
 
 interface ProductCardProps {
@@ -15,9 +16,12 @@ interface ProductCardProps {
 
 export function ProductCard({ product, shop }: ProductCardProps) {
   const { cartItems, addToCart, updateItemQuantity } = useCustomerStore();
+  const [imageFailed, setImageFailed] = useState(false);
+
   const cartItem = cartItems.find((item) => item.product.id === product.id);
   const inStock = product.isAvailable && product.stockCount > 0;
   const lowStock = inStock && product.stockCount <= 4;
+  const showImage = Boolean(product.imageUrl && !imageFailed);
 
   return (
     <Card
@@ -26,6 +30,25 @@ export function ProductCard({ product, shop }: ProductCardProps) {
       }`}
     >
       <div>
+        <div className="mb-3 overflow-hidden rounded-xl border border-border bg-surface-muted">
+          {showImage ? (
+            <img
+              src={product.imageUrl!}
+              alt={product.name}
+              onError={() => setImageFailed(true)}
+              className="h-36 w-full object-cover"
+            />
+          ) : (
+            <div
+              data-testid={`product-image-fallback-${product.id}`}
+              className="flex h-24 w-full items-center justify-center gap-2 text-xs font-semibold text-fg-muted"
+            >
+              <ShoppingBagIcon className="h-4 w-4 text-brand" />
+              <span>{product.category}</span>
+            </div>
+          )}
+        </div>
+
         <div className="flex items-start justify-between gap-2">
           <Badge variant="neutral">{product.category}</Badge>
           {!inStock ? (

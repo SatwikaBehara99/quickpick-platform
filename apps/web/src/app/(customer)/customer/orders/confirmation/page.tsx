@@ -5,13 +5,15 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useEffect, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Dialog } from '@/components/ui/Dialog';
 import { CheckCircleIcon, ClockIcon, MapPinIcon } from '@/components/ui/Icons';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/StatePanels';
 import { formatPriceMinor } from '@/data/demo-customer-data';
-import { fetchOrderById } from '@/lib/api';
+import { cancelCustomerOrder, fetchOrderById } from '@/lib/api';
 
 const ORDER_STEPS: Array<{ status: OrderStatus; label: string }> = [
   { status: OrderStatus.PENDING, label: 'Order Placed' },
@@ -29,6 +31,23 @@ function OrderConfirmationContent() {
   const [order, setOrder] = useState<OrderSummary | null>(lastCreatedOrder);
   const [loading, setLoading] = useState(Boolean(orderId && !lastCreatedOrder));
   const [error, setError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  const handleCancelOrder = async () => {
+    if (!authToken || !order) return;
+    setCancelling(true);
+    try {
+      const updated = await cancelCustomerOrder(authToken, order.id);
+      setOrder(updated);
+      setConfirmCancel(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to cancel order.');
+      setConfirmCancel(false);
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   useEffect(() => {
     if (!orderId) return;
@@ -95,13 +114,27 @@ function OrderConfirmationContent() {
             <h1 className="text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">
               {order.shopName ?? 'Quick Pick Store'}
             </h1>
-            <p className="text-xs font-medium text-fg-muted">
-              Order Number:{' '}
-              <span className="font-mono font-semibold text-fg" data-testid="order-number">
-                {order.orderNumber}
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-fg-muted">
+              <span>
+                Order Number:{' '}
+                <span className="font-mono font-semibold text-fg" data-testid="order-number">
+                  {order.orderNumber}
+                </span>
               </span>
-              {' · '}Status: <strong className="text-brand">{order.status}</strong>
-            </p>
+              <Badge
+                variant={
+                  order.status === OrderStatus.CANCELLED ||
+                  order.status === OrderStatus.REJECTED
+                    ? 'danger'
+                    : order.status === OrderStatus.PICKED_UP ||
+                        order.status === OrderStatus.READY_FOR_PICKUP
+                      ? 'success'
+                      : 'brand'
+                }
+              >
+                {order.status}
+              </Badge>
+            </div>
           </div>
 
           <div className="rounded-2xl border-2 border-dashed border-brand/50 bg-brand-soft px-6 py-4 text-center">
@@ -201,13 +234,52 @@ function OrderConfirmationContent() {
       </Card>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href={`/customer/shops/${order.shopId}`}>
-          <Button variant="outline">← Back to {order.shopName ?? 'Shop'}</Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link href={`/customer/shops/${order.shopId}`}>
+            <Button variant="outline">← Back to {order.shopName ?? 'Shop'}</Button>
+          </Link>
+          <Link href="/customer/orders">
+            <Button variant="outline">View All My Orders</Button>
+          </Link>
+          {(order.status === OrderStatus.PENDING || order.status === OrderStatus.CONFIRMED) &&
+            authToken && (
+              <Button
+                variant="danger"
+                data-testid="confirmation-cancel-order-btn"
+                onClick={() => setConfirmCancel(true)}
+              >
+                Cancel Pre-Order
+              </Button>
+            )}
+        </div>
         <Link href="/customer">
           <Button variant="secondary">Browse More Shops</Button>
         </Link>
       </div>
+
+      <Dialog
+        open={confirmCancel}
+        onClose={() => setConfirmCancel(false)}
+        title="Cancel this pre-order?"
+        subtitle={`Order ${order.orderNumber}`}
+      >
+        <p className="text-sm text-fg-secondary">
+          Reserved items will be restored to {order.shopName ?? 'the shop'} immediately.
+        </p>
+        <div className="mt-5 flex justify-end gap-2.5">
+          <Button variant="outline" size="sm" onClick={() => setConfirmCancel(false)}>
+            Keep Order
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={cancelling}
+            onClick={() => void handleCancelOrder()}
+          >
+            {cancelling ? 'Cancelling...' : 'Confirm Cancellation'}
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }

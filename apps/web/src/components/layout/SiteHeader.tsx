@@ -15,6 +15,7 @@ export function SiteHeader() {
 
   const navItems = [
     { href: '/customer', label: 'Explore Shops' },
+    { href: '/customer/orders', label: 'My Orders' },
     { href: '/merchant', label: 'Merchant Portal' },
     { href: '/admin', label: 'Admin Console' },
   ];

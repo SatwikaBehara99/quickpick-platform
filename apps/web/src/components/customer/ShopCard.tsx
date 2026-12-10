@@ -9,11 +9,13 @@ import { formatPriceMinor } from '@/data/demo-customer-data';
 interface ShopCardProps {
   shop: ShopSummary;
   highlightedProductNames?: string[];
+  bundleMatchLabel?: string;
 }
 
 export function ShopCard({
   shop,
   highlightedProductNames = [],
+  bundleMatchLabel,
 }: ShopCardProps) {
   const products = shop.products ?? [];
   const availableProducts = products.filter((p) => p.isAvailable && p.stockCount > 0);
@@ -56,6 +58,11 @@ export function ShopCard({
           </div>
 
           <div className="mt-4">
+            {bundleMatchLabel && (
+              <div className="mb-2">
+                <Badge variant="brand">{bundleMatchLabel}</Badge>
+              </div>
+            )}
             <h3 className="text-lg font-bold tracking-tight text-fg transition group-hover:text-brand">
               {shop.name}
             </h3>

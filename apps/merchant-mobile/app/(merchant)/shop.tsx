@@ -5,9 +5,11 @@ import {
   MerchantBadge,
   MerchantButton,
   MerchantCard,
+  MerchantEmptyState,
   MerchantErrorBanner,
   MerchantLoadingState,
 } from '../../src/components/MerchantUI';
+import { ShopFormModal, ShopFormMode } from '../../src/components/ShopFormModal';
 import { merchantEnv } from '../../src/config/env';
 import { useMerchantApp } from '../../src/context/MerchantAppProvider';
 import { SHOP_STATUS_META } from '../../src/lib/format';
@@ -18,17 +20,22 @@ export default function MerchantShopScreen() {
   const {
     authUser,
     activeShop,
+    cities,
     dataLoading,
     refreshing,
     dataError,
     refreshDashboard,
     toggleShopOpen,
+    createShop,
+    updateShopProfile,
     signOut,
   } = useMerchantApp();
 
   const [toggling, setToggling] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [shopModalVisible, setShopModalVisible] = useState(false);
+  const [shopModalMode, setShopModalMode] = useState<ShopFormMode>('edit');
 
   const handleToggleShop = async () => {
     setError(null);
@@ -145,21 +152,44 @@ export default function MerchantShopScreen() {
               </View>
             )}
 
-            <MerchantButton
-              testID="merchant-shop-settings-toggle"
-              label={
-                toggling
-                  ? 'Updating Store Status...'
-                  : activeShop.isOpen
-                    ? 'Set Shop Closed'
-                    : 'Set Shop Open'
-              }
-              variant={activeShop.isOpen ? 'outline' : 'primary'}
-              loading={toggling}
-              onPress={() => void handleToggleShop()}
-            />
+            <View style={{ gap: 10 }}>
+              <MerchantButton
+                testID="merchant-shop-settings-toggle"
+                label={
+                  toggling
+                    ? 'Updating Store Status...'
+                    : activeShop.isOpen
+                      ? 'Set Shop Closed'
+                      : 'Set Shop Open'
+                }
+                variant={activeShop.isOpen ? 'outline' : 'primary'}
+                loading={toggling}
+                onPress={() => void handleToggleShop()}
+              />
+              <MerchantButton
+                testID="merchant-shop-edit-profile-btn"
+                label="Edit Shop Profile"
+                variant="outline"
+                onPress={() => {
+                  setError(null);
+                  setFeedback(null);
+                  setShopModalMode('edit');
+                  setShopModalVisible(true);
+                }}
+              />
+            </View>
           </MerchantCard>
-        ) : null}
+        ) : (
+          <MerchantEmptyState
+            title="No shop created yet"
+            description="Create your store profile so Quick Pick admins can review and activate your pickup storefront."
+            actionLabel="Create Your Shop"
+            onAction={() => {
+              setShopModalMode('create');
+              setShopModalVisible(true);
+            }}
+          />
+        )}
 
         {/* Account & Theme Preferences */}
         <MerchantCard testID="merchant-account-card" style={{ gap: 12 }}>
@@ -213,6 +243,22 @@ export default function MerchantShopScreen() {
           />
         </MerchantCard>
       </ScrollView>
+
+      <ShopFormModal
+        visible={shopModalVisible}
+        mode={shopModalMode}
+        shop={activeShop}
+        cities={cities}
+        onClose={() => setShopModalVisible(false)}
+        onCreateShop={async (payload) => {
+          const created = await createShop(payload);
+          setFeedback(`Submitted ${created.name} for approval.`);
+        }}
+        onUpdateShop={async (shopId, payload) => {
+          const updated = await updateShopProfile(shopId, payload);
+          setFeedback(`Updated shop profile for ${updated.name}.`);
+        }}
+      />
     </View>
   );
 }

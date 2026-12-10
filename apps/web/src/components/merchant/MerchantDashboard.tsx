@@ -8,13 +8,17 @@ import {
   ProductSummary,
   ShopSummary,
 } from '@quickpick/shared-types';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { MerchantOrderCard } from '@/components/merchant/MerchantOrderCard';
 import {
   ProductEditorDialog,
   ProductFormValues,
 } from '@/components/merchant/ProductEditorDialog';
+import {
+  ShopProfileDialog,
+  ShopProfileFormValues,
+} from '@/components/merchant/ShopProfileDialog';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -31,12 +35,14 @@ import { EmptyState, ErrorBanner } from '@/components/ui/StatePanels';
 import { formatPriceMinor } from '@/data/demo-customer-data';
 import {
   createMerchantProduct,
+  createMerchantShop,
   fetchMerchantOrders,
   fetchMerchantShops,
   fetchMerchantSummary,
   toggleMerchantShopOpen,
   updateMerchantOrderStatus,
   updateMerchantProduct,
+  updateMerchantShopProfile,
   verifyMerchantPickupCode,
 } from '@/lib/api';
 
@@ -53,7 +59,7 @@ const ORDER_FILTERS: Array<{ label: string; value: 'ALL' | OrderStatus }> = [
 ];
 
 export function MerchantDashboard() {
-  const { authToken, authUser } = useCustomerStore();
+  const { authToken, authUser, cities } = useCustomerStore();
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [shops, setShops] = useState<ShopSummary[]>([]);
@@ -82,9 +88,12 @@ export function MerchantDashboard() {
   const [editingProduct, setEditingProduct] = useState<ProductSummary | null>(null);
   const [productFeedback, setProductFeedback] = useState<string | null>(null);
 
-  // Shop toggle state
+  // Shop onboarding / profile edit / toggle state
   const [togglingShop, setTogglingShop] = useState(false);
   const [shopFeedback, setShopFeedback] = useState<string | null>(null);
+  const [shopDialogOpen, setShopDialogOpen] = useState(false);
+  const [shopDialogMode, setShopDialogMode] = useState<'create' | 'edit'>('create');
+  const pollingInFlightRef = useRef(false);
 
   const activeShop = useMemo(
     () => shops.find((s) => s.id === selectedShopId) ?? shops[0] ?? null,
@@ -136,6 +145,26 @@ export function MerchantDashboard() {
   useEffect(() => {
     void loadDashboardData(false);
   }, [loadDashboardData]);
+
+  // 20-second background polling on active merchant order queues when tab is visible
+  useEffect(() => {
+    if (!authToken || !activeShop) return;
+    if (activeTab !== 'overview' && activeTab !== 'orders' && activeTab !== 'verify') return;
+
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (pollingInFlightRef.current) return;
+      pollingInFlightRef.current = true;
+      void loadDashboardData(true).finally(() => {
+        pollingInFlightRef.current = false;
+      });
+    }, 20_000);
+
+    return () => {
+      window.clearInterval(timer);
+      pollingInFlightRef.current = false;
+    };
+  }, [activeShop, activeTab, authToken, loadDashboardData]);
 
   const handleOrderStatusUpdate = async (
     orderId: string,
@@ -227,6 +256,40 @@ export function MerchantDashboard() {
     }
   };
 
+  const handleSaveShopProfile = async (values: ShopProfileFormValues) => {
+    if (!authToken) return;
+    setShopFeedback(null);
+    if (shopDialogMode === 'edit' && activeShop) {
+      const updated = await updateMerchantShopProfile(authToken, activeShop.id, {
+        name: values.name,
+        category: values.category,
+        neighborhood: values.neighborhood,
+        tagline: values.tagline,
+        description: values.description,
+        address: values.address,
+        prepMinutesMin: values.prepMinutesMin,
+        prepMinutesMax: values.prepMinutesMax,
+        openHours: values.openHours,
+        pickupInstructions: values.pickupInstructions,
+      });
+      setShops((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setShopFeedback(`Saved updated storefront profile for "${updated.name}".`);
+      return;
+    }
+
+    const city = cities.find((c) => c.id === values.cityId) ?? cities[0];
+    const created = await createMerchantShop(authToken, {
+      ...values,
+      latitude: city?.latitude ?? 12.9716,
+      longitude: city?.longitude ?? 77.5946,
+    });
+    setShops((prev) => [created, ...prev]);
+    setSelectedShopId(created.id);
+    setShopFeedback(
+      `Created "${created.name}" (${created.status}). Admin approval makes it visible to nearby customers.`,
+    );
+  };
+
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
     return orders.filter((order) => {
@@ -301,11 +364,32 @@ export function MerchantDashboard() {
 
   if (shops.length === 0) {
     return (
-      <EmptyState
-        icon={<StoreIcon className="h-6 w-6" />}
-        title="No shops linked to this merchant account"
-        description={`Signed in as ${authUser?.email}. Create or link an approved shop to start managing pre-orders and catalog items.`}
-      />
+      <>
+        <EmptyState
+          icon={<StoreIcon className="h-6 w-6" />}
+          title="No shops linked to this merchant account"
+          description={`Signed in as ${authUser?.email}. Create your storefront profile below to start accepting pre-orders after admin approval.`}
+          action={
+            <Button
+              data-testid="merchant-create-first-shop-btn"
+              onClick={() => {
+                setShopDialogMode('create');
+                setShopDialogOpen(true);
+              }}
+            >
+              + Create Your Shop
+            </Button>
+          }
+        />
+
+        <ShopProfileDialog
+          open={shopDialogOpen}
+          onClose={() => setShopDialogOpen(false)}
+          shop={null}
+          cities={cities}
+          onSave={handleSaveShopProfile}
+        />
+      </>
     );
   }
 
@@ -387,6 +471,17 @@ export function MerchantDashboard() {
             </div>
 
             <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="merchant-add-shop-btn"
+                onClick={() => {
+                  setShopDialogMode('create');
+                  setShopDialogOpen(true);
+                }}
+              >
+                + New Shop
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -924,18 +1019,30 @@ export function MerchantDashboard() {
                 <p className="text-sm text-fg-secondary">{activeShop.tagline}</p>
               </div>
 
-              <Button
-                variant={activeShop.isOpen ? 'outline' : 'primary'}
-                disabled={togglingShop}
-                data-testid="shop-settings-toggle"
-                onClick={() => void handleToggleShopOpen()}
-              >
-                {togglingShop
-                  ? 'Updating...'
-                  : activeShop.isOpen
-                    ? 'Set Shop Closed'
-                    : 'Set Shop Open'}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  data-testid="edit-shop-profile-btn"
+                  onClick={() => {
+                    setShopDialogMode('edit');
+                    setShopDialogOpen(true);
+                  }}
+                >
+                  Edit Profile
+                </Button>
+                <Button
+                  variant={activeShop.isOpen ? 'outline' : 'primary'}
+                  disabled={togglingShop}
+                  data-testid="shop-settings-toggle"
+                  onClick={() => void handleToggleShopOpen()}
+                >
+                  {togglingShop
+                    ? 'Updating...'
+                    : activeShop.isOpen
+                      ? 'Set Shop Closed'
+                      : 'Set Shop Open'}
+                </Button>
+              </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -979,6 +1086,14 @@ export function MerchantDashboard() {
         onClose={() => setEditorOpen(false)}
         product={editingProduct}
         onSave={handleSaveProduct}
+      />
+
+      <ShopProfileDialog
+        open={shopDialogOpen}
+        onClose={() => setShopDialogOpen(false)}
+        shop={shopDialogMode === 'edit' ? activeShop : null}
+        cities={cities}
+        onSave={handleSaveShopProfile}
       />
     </div>
   );

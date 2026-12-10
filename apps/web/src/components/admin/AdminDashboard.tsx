@@ -628,7 +628,7 @@ export function AdminDashboard() {
               ) : (
                 <div className="space-y-4">
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[700px] text-left text-xs">
+                    <table className="w-full min-w-[780px] text-left text-xs">
                       <thead>
                         <tr className="border-b border-border text-[11px] uppercase tracking-wider text-fg-muted">
                           <th className="pb-3 pr-3">Shop & Location</th>
@@ -659,8 +659,8 @@ export function AdminDashboard() {
                               <td className="py-3.5 pr-3">
                                 <Badge variant={badge.variant}>{badge.label}</Badge>
                               </td>
-                              <td className="py-3.5 text-right">
-                                <div className="inline-flex flex-wrap justify-end gap-1.5">
+                              <td className="py-3.5 text-right whitespace-nowrap">
+                                <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
                                   <Button
                                     variant="ghost"
                                     size="sm"
@@ -944,7 +944,7 @@ export function AdminDashboard() {
               ) : (
                 <div className="space-y-4">
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[700px] text-left text-xs">
+                    <table className="w-full min-w-[780px] text-left text-xs">
                       <thead>
                         <tr className="border-b border-border text-[11px] uppercase tracking-wider text-fg-muted">
                           <th className="pb-3 pr-3">Order</th>
@@ -1088,8 +1088,8 @@ export function AdminDashboard() {
                                   </Badge>
                                 </div>
                               </td>
-                              <td className="py-3.5 text-right">
-                                <div className="inline-flex flex-wrap justify-end gap-1.5">
+                              <td className="py-3.5 text-right whitespace-nowrap">
+                                <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
                                   {product.moderationStatus !== ProductModerationStatus.APPROVED && (
                                     <Button
                                       size="sm"

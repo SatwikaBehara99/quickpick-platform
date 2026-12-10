@@ -25,6 +25,7 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { CreateShopDto } from './dto/create-shop.dto';
 import { ListShopsQueryDto } from './dto/list-shops.query.dto';
 import { UpdateShopOpenDto } from './dto/update-shop-open.dto';
+import { UpdateShopProfileDto } from './dto/update-shop-profile.dto';
 import { ShopsService } from './shops.service';
 
 @ApiTags('Shops')
@@ -77,6 +78,19 @@ export class ShopsController {
     @Body() dto: CreateShopDto,
   ) {
     return this.shopsService.createShop(user.userId, dto);
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.MERCHANT)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update shop profile details (Merchant owner only)' })
+  updateProfile(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateShopProfileDto,
+  ) {
+    return this.shopsService.updateShopProfile(id, user.userId, dto);
   }
 
   @Patch(':id/open')

@@ -144,6 +144,23 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
     await page.getByTestId('mobile-explore-clear').click();
     await expect(page.getByTestId('mobile-shop-card-shop-hearth-crumb').last()).toBeVisible();
 
+    // 4b. Configurable 3 km vs 10 km radius filter & same-shop multi-product search
+    await page.getByTestId('mobile-radius-3').last().click();
+    await expect(page.getByTestId('mobile-explore-empty')).toBeVisible();
+    await page.getByTestId('mobile-radius-10').last().click();
+    await expect(page.getByTestId('mobile-shop-card-shop-hearth-crumb').last()).toBeVisible();
+    await page.getByTestId('mobile-radius-10').last().click();
+
+    await page
+      .getByTestId('mobile-explore-search-input')
+      .fill('I need sourdough and babka from the same shop');
+    await page.getByTestId('mobile-explore-search-submit').click();
+    await expect(
+      page.getByTestId('mobile-shop-card-shop-hearth-crumb').last(),
+    ).toContainText('All 2/2 requested items matched');
+    await page.getByTestId('mobile-explore-clear').click();
+    await expect(page.getByTestId('mobile-shop-card-shop-hearth-crumb').last()).toBeVisible();
+
     // 5. Browse Shop Detail -> Add product -> Increment quantity -> View Cart
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTestId('mobile-shop-card-shop-hearth-crumb').last().click();
@@ -200,9 +217,18 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
       fullPage: true,
     });
 
-    // 9. Verify newly placed order appears in Order History tab
+    // 9. Verify newly placed order appears in Order History tab, then test self-service cancellation
     await page.getByTestId('tab-orders').last().click();
     await expect(page.getByTestId(`mobile-order-card-${orderNumber}`)).toBeVisible();
+
+    await page.getByTestId(`mobile-order-card-${orderNumber}`).click();
+    await expect(page.getByTestId('mobile-cancel-order-btn')).toBeVisible();
+    await page.getByTestId('mobile-cancel-order-btn').click();
+    await expect(page.getByTestId('mobile-cancel-confirm-box')).toBeVisible();
+    await page.getByTestId('mobile-confirm-cancel-btn').click();
+    await expect(page.getByTestId('mobile-order-inactive-notice')).toContainText(
+      'ORDER CANCELLED',
+    );
 
     // 10. Verify Profile details, Dark theme screenshot, and Logout
     await page.getByTestId('tab-profile').last().click();

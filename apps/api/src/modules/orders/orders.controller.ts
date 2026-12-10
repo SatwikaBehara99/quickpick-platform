@@ -108,4 +108,14 @@ export class OrdersController {
   ) {
     return this.ordersService.updateOrderStatus(id, user.userId, dto);
   }
+
+  @Patch(':id/cancel')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({ summary: 'Cancel customer-owned PENDING or CONFIRMED pre-order and restore stock' })
+  cancelCustomerOrder(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.ordersService.cancelCustomerOrder(id, user.userId);
+  }
 }
