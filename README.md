@@ -2,9 +2,23 @@
 
 **QuickPick — AI-assisted local shop discovery and pre-order pickup platform**
 
-**Quick Pick** is a local-shop pre-order and pickup platform built around neighborhood retail. Customers discover nearby approved shops, use natural-language Gemini AI smart search (with deterministic local fallback), reserve in-stock items for a chosen pickup window (Pay at Pickup), and collect orders using a 6-digit pickup verification code. Merchants manage queues, fulfillment transitions, counter pickup verification, inventory, and open/closed status across both Web and Mobile. Administrators govern shop approvals, account status, product moderation, and platform analytics.
+### Overview & Real-World Problem
+Neighborhood brick-and-mortar shops (bakeries, grocers, cafes, pharmacies, and specialty stores) lose local foot traffic when shoppers cannot quickly check which nearby stores actually stock specific items or avoid waiting at the counter—while hyperlocal delivery apps charge steep commissions and courier markups.
 
-> **Current Project Stage:** Portfolio-complete full-stack platform across NestJS API, PostgreSQL + Prisma, Next.js Web (Customer, Merchant, Admin), Customer Expo App, and Merchant Expo App.
+**Quick Pick** solves this with a zero-delivery, **pickup-first local commerce platform**:
+- Shoppers search naturally (for example, *"Find 2 sourdough loaves within 5 km"* or *"I need bread and eggs from the same shop"*), see **live PostgreSQL inventory** from approved nearby stores, reserve items for a chosen pickup slot (**Pay at Pickup**), and verify collection at the counter using a **6-digit pickup code**.
+- Merchants operate a full real-time fulfillment dashboard across Web and Mobile without sharing customers' pickup codes until counter handoff.
+- Admins verify shops, moderate catalogs, govern accounts, and monitor platform-wide pickup reservations.
+
+> **Current Project Stage:** Feature-complete **QP-17 Portfolio Freeze** across NestJS API, PostgreSQL + Prisma, Next.js Web (Customer, Merchant, Admin), Customer Expo App, and Merchant Expo App.
+
+---
+
+## AI Smart Search Architecture (`POST /api/ai/smart-search`)
+
+1. **Backend-Only Structured Intent (`@google/genai`)**: `GeminiIntentService` keeps `GEMINI_API_KEY` strictly on the NestJS server (`GEMINI_MODEL=gemini-3.5-flash-lite` by default) and coerces natural-language prompts into validated JSON: `productQuery`, `keywords[]`, `requestedItems[]`, `quantity`, `unit`, `radiusKm` (`1–10 km`, defaulting `"near me"` / `"nearby"` queries to `5 km`), `locationPreference`, and `pickupSlotId`.
+2. **Reliable Deterministic Fallback**: If `GEMINI_API_KEY` is unset, timed out, rate-limited, or returns malformed output, `AiService` seamlessly invokes deterministic rule extraction (`deterministic-intent.util.ts`) and notifies the UI honestly.
+3. **Grounded PostgreSQL Execution**: AI never writes SQL and never fabricates prices or inventory. `AiService` queries PostgreSQL for `APPROVED` shops and `APPROVED` products, applies Haversine distance filtering (`radiusKm`), and on multi-item requests (`"bread and eggs from the same shop"`) excludes partial stores missing any requested item.
 
 ---
 
@@ -57,6 +71,7 @@ QuickPick/
 
 - [Project Architecture](docs/architecture.md)
 - [MVP Development Roadmap](docs/roadmap-mvp.md)
+- [Portfolio Demo & Interview Guide](docs/portfolio-demo-guide.md)
 
 ---
 
@@ -101,7 +116,21 @@ npm.cmd --workspace=apps/api run prisma:migrate
 npm.cmd --workspace=apps/api run prisma:seed
 ```
 
-### 4. Run Applications
+### 4. Environment Variable Reference (`.env.example` Templates)
+
+| Workspace | Variable | Purpose |
+| --- | --- | --- |
+| `apps/api` | `PORT`, `NODE_ENV`, `CORS_ORIGINS` | API HTTP port (`4000`), environment mode, and allowed browser origins |
+| `apps/api` | `TRUST_PROXY`, `ENABLE_SWAGGER` | Reverse-proxy hop count (`0` local) and Swagger UI opt-in |
+| `apps/api` | `DATABASE_URL` | PostgreSQL connection string (`quickpick` database) |
+| `apps/api` | `JWT_SECRET`, `JWT_EXPIRES_IN` | HS256 signing secret (>= 16 chars enforced outside dev/test) and TTL |
+| `apps/api` | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_TIMEOUT_MS` | Backend-only Gemini API key, model (`gemini-3.5-flash-lite`), and timeout |
+| `apps/api` | `RATE_LIMIT_MAX`, `RATE_LIMIT_AUTH_MAX`, `RATE_LIMIT_WINDOW_MS` | Sliding-window limits for AI/API and auth/pickup endpoints |
+| `apps/web` | `NEXT_PUBLIC_API_URL` | Public NestJS API base URL (`http://localhost:4000/api`) |
+| `apps/mobile` | `EXPO_PUBLIC_API_URL` | API base URL (`localhost` auto-resolves to LAN host IP in Expo Go) |
+| `apps/merchant-mobile` | `EXPO_PUBLIC_API_URL` | API base URL (`localhost` auto-resolves to LAN host IP in Expo Go) |
+
+### 5. Run Applications
 ```powershell
 # Backend API (http://localhost:4000/api, Swagger: http://localhost:4000/api/docs)
 npm.cmd --workspace=apps/api run start:dev
@@ -109,13 +138,19 @@ npm.cmd --workspace=apps/api run start:dev
 # Web App: Customer (/), Merchant (/merchant), Admin (/admin) at http://localhost:3000
 npm.cmd --workspace=apps/web run dev
 
-# Customer Mobile App (Expo)
+# Customer Mobile App (Expo on port 8081)
 npm.cmd --workspace=apps/mobile run start
 
-# Merchant Mobile App (Expo)
-npm.cmd --workspace=apps/merchant-mobile run start
+# Merchant Mobile App (Expo on port 8082 if running concurrently)
+npx.cmd --prefix apps/merchant-mobile expo start --port 8082
 ```
-> **Physical-device mobile testing note:** Both mobile apps automatically derive your machine's LAN host IP from Expo `hostUri` when `EXPO_PUBLIC_API_URL` points to `localhost`, or you can set `EXPO_PUBLIC_API_URL=http://<YOUR_LAN_IP>:4000/api` directly in `apps/mobile/.env` and `apps/merchant-mobile/.env`.
+
+### 6. Physical Android Phone Testing via Expo Go
+1. Ensure your development PC and Android phone are on the **same Wi-Fi network** (Private network profile in Windows so ports `4000`, `8081`, and `8082` are reachable on LAN).
+2. Confirm `apps/api` is running (`npm.cmd --workspace=apps/api run start:dev` binds dual-stack across all local interfaces on port `4000`).
+3. Leave `EXPO_PUBLIC_API_URL=http://localhost:4000/api` in `apps/mobile/.env` and `apps/merchant-mobile/.env` (or set your machine's LAN IPv4 address explicitly). When opened via **Expo Go**, `resolveApiBaseUrl()` extracts your computer's LAN host IP from Expo `hostUri` automatically.
+4. Start Customer Mobile (`cd apps/mobile && npx.cmd expo start --lan`) and Merchant Mobile (`cd apps/merchant-mobile && npx.cmd expo start --lan --port 8082`), then scan each QR code using **Expo Go** on Android.
+5. Sign in with seeded credentials from `apps/api/prisma/seed.ts` (or register a new Customer in-app) to test location permissions, radius filtering, checkout, pickup verification, and inventory management end-to-end.
 
 ---
 
@@ -143,6 +178,15 @@ npx.cmd --prefix apps/web playwright test
 npx.cmd --prefix apps/mobile expo export --platform web --output-dir dist
 npx.cmd --prefix apps/merchant-mobile expo export --platform web --output-dir dist
 ```
+
+---
+
+## Demo & Portfolio Limitations
+
+1. **Pay-at-Pickup Only**: Quick Pick tracks reservation totals (`totalMinor`) for in-store settlement; no online card/UPI payment gateway or courier delivery dispatch is included in this MVP freeze.
+2. **Physical Hardware QA**: Automated verification ran across unit Jest suites, live PostgreSQL integration tests, Expo Web Playwright specs, and Android `--no-bytecode` bundle exports; live physical Android testing over ADB/Expo Go remains pending an attached phone.
+3. **Seeded Inventory Scope**: Initial city data seeds 5 Indian cities, 6 shops, and 17 products; searching unlisted cities or unavailable bundles triggers honest clarification prompts rather than fabricated results.
+4. **Windows Bytecode Export Note**: Windows Smart App Control can block local unsigned `hermesc.exe` bytecode spawning; use EAS Build (or Linux/macOS runners) for production `.aab`/`.apk` compilation, and switch in-memory rate limiting to Redis before multi-replica horizontal backend scaling.
 
 ---
 
