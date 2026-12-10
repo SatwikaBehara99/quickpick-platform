@@ -134,6 +134,7 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
     await page.getByTestId('natural-search-input').click();
     await expect(page.getByText('Recent Searches')).toBeVisible();
     await page.getByRole('heading', { name: 'Discover Nearby Shops' }).click();
+    await page.waitForTimeout(220);
 
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'discovery-light.png'),
@@ -217,6 +218,15 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
     await page.getByRole('link', { name: 'My Orders' }).first().click();
     await page.waitForURL('**/customer/orders');
     await expect(page.getByTestId(`customer-order-card-${orderNumberText}`)).toBeVisible();
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'customer-orders-dark.png'),
+      fullPage: true,
+    });
+    await setTheme(page, 'light');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, 'customer-orders-light.png'),
+      fullPage: true,
+    });
     await page.getByTestId(`cancel-order-${orderNumberText}`).click();
     await page.getByTestId('confirm-cancel-order-btn').click();
     await expect(page.getByTestId('order-cancel-feedback')).toContainText(orderNumberText);
