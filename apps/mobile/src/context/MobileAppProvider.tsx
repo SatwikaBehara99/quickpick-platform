@@ -17,6 +17,7 @@ import React, {
 } from 'react';
 import { Platform } from 'react-native';
 import {
+  cancelCustomerOrder,
   createCustomerOrder,
   fetchCities,
   fetchMe,
@@ -90,6 +91,7 @@ interface MobileAppContextValue {
   pickupNotes: string;
   setPickupNotes: (notes: string) => void;
   submitPreOrder: () => Promise<OrderSummary>;
+  cancelOrder: (orderId: string) => Promise<OrderSummary>;
 
   // Orders & Status Tracking
   orders: OrderSummary[];
@@ -435,6 +437,19 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
     return order;
   }, [authToken, authUser, cartItems, pickupNotes, selectedPickupSlot]);
 
+  const cancelOrder = useCallback(
+    async (orderId: string): Promise<OrderSummary> => {
+      if (!authToken || !authUser) {
+        throw new Error('Please sign in to cancel an order.');
+      }
+      const cancelled = await cancelCustomerOrder(authToken, orderId);
+      setOrders((prev) => prev.map((o) => (o.id === cancelled.id ? cancelled : o)));
+      setLastCreatedOrder((prev) => (prev?.id === cancelled.id ? cancelled : prev));
+      return cancelled;
+    },
+    [authToken, authUser],
+  );
+
   const { itemCount: cartCount, subtotalMinor: cartSubtotalMinor } = useMemo(
     () => computeCartTotals(cartItems),
     [cartItems],
@@ -479,6 +494,7 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
       pickupNotes,
       setPickupNotes,
       submitPreOrder,
+      cancelOrder,
       orders,
       ordersLoading,
       ordersError,
@@ -493,6 +509,7 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
       authLoading,
       authToken,
       authUser,
+      cancelOrder,
       cartCount,
       cartFeedback,
       cartItems,

@@ -474,14 +474,7 @@ export class OrdersService {
         dto.status === OrderStatus.REJECTED ||
         dto.status === OrderStatus.CANCELLED
       ) {
-        for (const item of order.items) {
-          await tx.product.update({
-            where: { id: item.productId },
-            data: {
-              stockCount: { increment: item.quantity },
-            },
-          });
-        }
+        await this.restoreOrderStock(tx, order.items);
       }
 
       const refreshed = await tx.order.findUnique({
@@ -514,6 +507,92 @@ export class OrdersService {
     return this.toOrderSummary(updated, {
       maskPickupCode: updated.status !== OrderStatus.PICKED_UP,
     });
+  }
+
+  /** Cancels a PENDING or CONFIRMED order owned by customerId and restores stock transactionally. */
+  async cancelCustomerOrder(
+    orderId: string,
+    customerId: string,
+  ): Promise<OrderSummary> {
+    const cancelled = await this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: {
+          items: true,
+        },
+      });
+
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+      if (order.customerId !== customerId) {
+        throw new ForbiddenException('You can only cancel your own pre-orders.');
+      }
+
+      const currentStatus = order.status as OrderStatus;
+      if (currentStatus === OrderStatus.CANCELLED) {
+        throw new BadRequestException('This pre-order has already been cancelled.');
+      }
+      if (!canTransitionOrderStatus(currentStatus, OrderStatus.CANCELLED)) {
+        throw new BadRequestException(
+          `Cannot cancel pre-order once status is ${currentStatus}. Only PENDING and CONFIRMED orders can be cancelled.`,
+        );
+      }
+
+      const claimed = await tx.order.updateMany({
+        where: { id: orderId, status: currentStatus },
+        data: { status: OrderStatus.CANCELLED },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException(
+          'Order status was updated concurrently. Please refresh and retry.',
+        );
+      }
+
+      await this.restoreOrderStock(tx, order.items);
+
+      const refreshed = await tx.order.findUnique({
+        where: { id: orderId },
+        include: {
+          customer: {
+            select: {
+              fullName: true,
+              email: true,
+            },
+          },
+          shop: {
+            select: {
+              name: true,
+              address: true,
+              pickupInstructions: true,
+            },
+          },
+          items: true,
+        },
+      });
+
+      if (!refreshed) {
+        throw new NotFoundException('Order not found after cancellation.');
+      }
+
+      return refreshed;
+    });
+
+    return this.toOrderSummary(cancelled, { maskPickupCode: false });
+  }
+
+  private async restoreOrderStock(
+    tx: Pick<PrismaService, 'product'>,
+    items: Array<{ productId: string; quantity: number }>,
+  ): Promise<void> {
+    for (const item of items) {
+      await tx.product.update({
+        where: { id: item.productId },
+        data: {
+          stockCount: { increment: item.quantity },
+        },
+      });
+    }
   }
 
   private async assertMerchantOwnsShop(

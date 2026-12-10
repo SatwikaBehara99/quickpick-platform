@@ -49,6 +49,7 @@ export default function CustomerExploreScreen() {
   );
   const [openOnly, setOpenOnly] = useState(false);
   const [allCities, setAllCities] = useState(false);
+  const [selectedRadiusKm, setSelectedRadiusKm] = useState<number | null>(null);
   const [sortBy, setSortBy] = useState<SortOption>('distance');
 
   const [smartResult, setSmartResult] = useState<SmartSearchResponse | null>(null);
@@ -81,6 +82,8 @@ export default function CustomerExploreScreen() {
           openOnly: openOnly ? true : undefined,
           lat: activeCoordinates?.latitude,
           lng: activeCoordinates?.longitude,
+          radiusKm: allCities ? undefined : (selectedRadiusKm ?? undefined),
+          allCities: allCities ? true : undefined,
         });
         setSmartResult(res);
         setShops(res.shops.map((m) => m.shop));
@@ -99,7 +102,13 @@ export default function CustomerExploreScreen() {
         lng: activeCoordinates?.longitude,
         sort: sortBy,
       });
-      setShops(list);
+      const radiusFiltered =
+        !allCities && selectedRadiusKm !== null
+          ? list.filter(
+              (shop) => shop.distanceKm === undefined || shop.distanceKm <= selectedRadiusKm,
+            )
+          : list;
+      setShops(radiusFiltered);
     } catch (err) {
       // Resilient fallback if AI search request itself fails over network
       if (submittedQuery) {
@@ -161,6 +170,7 @@ export default function CustomerExploreScreen() {
     activeCoordinates?.longitude,
     allCities,
     openOnly,
+    selectedRadiusKm,
     selectPickupSlotById,
     selectedCategory,
     selectedCity?.id,
@@ -191,20 +201,33 @@ export default function CustomerExploreScreen() {
     setSelectedCategory('All');
     setOpenOnly(false);
     setAllCities(false);
+    setSelectedRadiusKm(null);
     setSmartResult(null);
   };
 
   const displayedShops = useMemo(() => {
     if (!smartResult) {
-      return shops.map((shop) => ({ shop, matchedNames: [] as string[] }));
+      return shops.map((shop) => ({
+        shop,
+        matchedNames: [] as string[],
+        bundleMatchLabel: undefined as string | undefined,
+      }));
     }
     const items = [...smartResult.shops];
     if (sortBy === 'rating') items.sort((a, b) => b.shop.rating - a.shop.rating);
     if (sortBy === 'prep') items.sort((a, b) => a.shop.prepMinutesMin - b.shop.prepMinutesMin);
-    return items.map((m) => ({
-      shop: m.shop,
-      matchedNames: m.matchedProducts.map((p) => p.name),
-    }));
+    return items.map((m) => {
+      const requestedCount = smartResult.intent.requestedItems?.length ?? 0;
+      const bundleMatchLabel =
+        requestedCount >= 2 && (m.matchedItemTerms?.length ?? 0) >= 2
+          ? `All ${m.matchedItemTerms!.length}/${requestedCount} requested items matched`
+          : undefined;
+      return {
+        shop: m.shop,
+        matchedNames: m.matchedProducts.map((p) => p.name),
+        bundleMatchLabel,
+      };
+    });
   }, [shops, smartResult, sortBy]);
 
   return (
@@ -244,7 +267,7 @@ export default function CustomerExploreScreen() {
               onPress={() => handleSubmit(inputQuery)}
               style={{ flex: 1 }}
             />
-            {(submittedQuery || selectedCategory !== 'All' || openOnly || allCities) && (
+            {(submittedQuery || selectedCategory !== 'All' || openOnly || allCities || selectedRadiusKm !== null) && (
               <MobileButton
                 testID="mobile-explore-clear"
                 label="Clear"
@@ -302,6 +325,18 @@ export default function CustomerExploreScreen() {
               ) : null}
               {smartResult.intent.category ? (
                 <MobileBadge label={`Category: ${smartResult.intent.category}`} tone="brand" />
+              ) : null}
+              {smartResult.intent.requestedItems && smartResult.intent.requestedItems.length > 1 ? (
+                <MobileBadge
+                  label={`Same-shop bundle: ${smartResult.intent.requestedItems.join(' + ')}`}
+                  tone="brand"
+                />
+              ) : null}
+              {smartResult.intent.radiusKm !== undefined && smartResult.intent.radiusKm !== null ? (
+                <MobileBadge
+                  label={`Radius: Within ${smartResult.intent.radiusKm} km`}
+                  tone="neutral"
+                />
               ) : null}
               {smartResult.intent.locationPreference ? (
                 <MobileBadge label={`Location: ${smartResult.intent.locationPreference}`} tone="neutral" />
@@ -381,7 +416,14 @@ export default function CustomerExploreScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => setAllCities((v) => !v)}
+              testID="mobile-toggle-all-cities"
+              onPress={() => {
+                setAllCities((v) => {
+                  const next = !v;
+                  if (next) setSelectedRadiusKm(null);
+                  return next;
+                });
+              }}
               style={[
                 styles.filterPill,
                 {
@@ -394,6 +436,36 @@ export default function CustomerExploreScreen() {
                 {allCities ? '✓ All Cities' : 'All Cities'}
               </Text>
             </Pressable>
+
+            {[1, 3, 5, 10].map((km) => {
+              const active = !allCities && selectedRadiusKm === km;
+              return (
+                <Pressable
+                  key={`radius-${km}`}
+                  testID={`mobile-radius-${km}`}
+                  onPress={() => {
+                    setAllCities(false);
+                    setSelectedRadiusKm((prev) => (prev === km ? null : km));
+                  }}
+                  style={[
+                    styles.filterPill,
+                    {
+                      backgroundColor: active ? colors.brandSoft : colors.surface,
+                      borderColor: active ? colors.brand : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterText,
+                      { color: active ? colors.brandSoftFg : colors.fgSecondary },
+                    ]}
+                  >
+                    {active ? `✓ ${km} km` : `Within ${km} km`}
+                  </Text>
+                </Pressable>
+              );
+            })}
 
             {(['distance', 'prep', 'rating'] as SortOption[]).map((opt) => (
               <Pressable
@@ -476,11 +548,12 @@ export default function CustomerExploreScreen() {
             <Text style={[styles.sectionTitle, { color: colors.fg }]}>
               Shops ({displayedShops.length})
             </Text>
-            {displayedShops.map(({ shop, matchedNames }) => (
+            {displayedShops.map(({ shop, matchedNames, bundleMatchLabel }) => (
               <ShopCard
                 key={shop.id}
                 shop={shop}
                 highlightedProductNames={matchedNames}
+                bundleMatchLabel={bundleMatchLabel}
                 onPress={() => router.push(`/(customer)/shop/${shop.id}`)}
               />
             ))}

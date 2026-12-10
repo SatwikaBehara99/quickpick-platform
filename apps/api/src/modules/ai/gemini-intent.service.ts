@@ -5,6 +5,8 @@ import { SmartSearchIntent } from '@quickpick/shared-types';
 import {
   ALLOWED_SHOP_CATEGORIES,
   CityContextItem,
+  extractRadiusKm,
+  extractRequestedItems,
   resolveCityOrLocation,
 } from './deterministic-intent.util';
 
@@ -28,10 +30,12 @@ export class GeminiUnavailableError extends Error {
 interface RawGeminiIntentPayload {
   productQuery?: unknown;
   keywords?: unknown;
+  requestedItems?: unknown;
   quantity?: unknown;
   unit?: unknown;
   category?: unknown;
   locationPreference?: unknown;
+  radiusKm?: unknown;
   pickupPreference?: unknown;
   pickupSlotId?: unknown;
   openOnly?: unknown;
@@ -106,6 +110,9 @@ export class GeminiIntentService {
         `Supported cities: ${citySummary}.`,
         'Rules:',
         '- Set quantity and unit strictly from user input (e.g. "4 mirapakaya bajjis" -> quantity=4, unit=null; "2 kg sweets" -> quantity=2, unit="kg"). Never guess quantity.',
+        '- Extract requestedItems as an array of distinct product names whenever 2+ items are requested (e.g. "I need bread and eggs from the same shop" -> ["bread", "eggs"]). Leave empty [] for single-item or shop-only searches.',
+        '- Extract radiusKm when specified (e.g. "within 5 km" -> 5, "within 3 km" -> 3), or default radiusKm=5 when user says "near me"/"nearby" without specifying distance. Leave null if no radius/nearby intent is present.',
+        '- Never strip or keep distance words ("within", "5 km") in keywords or productQuery.',
         '- Never invent locationPreference or pickupPreference if the user did not mention one.',
         '- Valid pickupSlotId values: "asap", "slot-1", "slot-2", "slot-3", "tomorrow-morning", or null.',
         '- If the request is too vague to search meaningfully (e.g. "hello", "something good"), set needsClarification=true and provide a concise clarificationPrompt.',
@@ -124,10 +131,12 @@ export class GeminiIntentService {
             properties: {
               productQuery: { type: Type.STRING, nullable: true },
               keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+              requestedItems: { type: Type.ARRAY, items: { type: Type.STRING } },
               quantity: { type: Type.INTEGER, nullable: true },
               unit: { type: Type.STRING, nullable: true },
               category: { type: Type.STRING, nullable: true },
               locationPreference: { type: Type.STRING, nullable: true },
+              radiusKm: { type: Type.NUMBER, nullable: true },
               pickupPreference: { type: Type.STRING, nullable: true },
               pickupSlotId: { type: Type.STRING, nullable: true },
               openOnly: { type: Type.BOOLEAN },
@@ -272,6 +281,30 @@ export class GeminiIntentService {
       cities,
     );
 
+    const parsedRadius =
+      typeof data.radiusKm === 'number' &&
+      Number.isFinite(data.radiusKm) &&
+      data.radiusKm >= 1 &&
+      data.radiusKm <= 50
+        ? Math.round(data.radiusKm * 10) / 10
+        : null;
+    const radiusKm = parsedRadius ?? extractRadiusKm(rawQuery.toLowerCase());
+
+    const rawRequested = Array.isArray(data.requestedItems)
+      ? Array.from(
+          new Set(
+            data.requestedItems
+              .filter((item): item is string => typeof item === 'string')
+              .map((item) => item.trim().toLowerCase())
+              .filter((item) => item.length > 0 && item.length <= 60),
+          ),
+        ).slice(0, 6)
+      : [];
+    const requestedItems =
+      rawRequested.length >= 2
+        ? rawRequested
+        : extractRequestedItems(rawQuery, resolvedLocation.strippedLocationTokens);
+
     const pickupSlotId =
       typeof data.pickupSlotId === 'string' && VALID_SLOT_IDS.has(data.pickupSlotId.trim())
         ? data.pickupSlotId.trim()
@@ -301,12 +334,14 @@ export class GeminiIntentService {
       rawQuery: rawQuery.trim(),
       productQuery,
       keywords,
+      requestedItems,
       quantity,
       unit,
       category,
       cityId: resolvedLocation.cityId,
       cityName: resolvedLocation.cityName,
       locationPreference: rawLocationPref ?? resolvedLocation.locationPreference,
+      radiusKm,
       pickupPreference,
       pickupSlotId,
       openOnly: data.openOnly,

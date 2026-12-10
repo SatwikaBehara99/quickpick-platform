@@ -265,7 +265,7 @@ test.describe('Quick Pick Merchant Mobile App (Expo) QA', () => {
     await page.getByTestId('merchant-toggle-product-prod-hc-1').click();
     await expect(page.getByTestId('merchant-product-card-prod-hc-1')).toContainText('Enabled');
 
-    // 9. Shop settings toggle & Dark theme screenshot + Logout
+    // 9. Shop Profile Edit + Settings toggle & Dark theme screenshot + Logout
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTestId('merchant-tab-shop').click();
     await expect(page.getByTestId('merchant-shop-profile-card')).toBeVisible();
@@ -273,6 +273,21 @@ test.describe('Quick Pick Merchant Mobile App (Expo) QA', () => {
       'Approved Shop',
     );
     await expect(page.getByTestId('merchant-account-name')).toContainText('Meera Nair');
+
+    await page.getByTestId('merchant-shop-edit-profile-btn').click();
+    await expect(page.getByTestId('merchant-shop-modal')).toBeVisible();
+    const mobileTaglineInput = page.getByTestId('merchant-shop-tagline-input');
+    const origMobileTagline = await mobileTaglineInput.inputValue();
+    await mobileTaglineInput.fill('Stone-milled sourdough loaves & morning pastries');
+    await page.getByTestId('merchant-shop-save-btn').click();
+    await expect(page.getByTestId('merchant-shop-modal')).toBeHidden();
+    await expect(page.getByTestId('merchant-shop-profile-card')).toContainText(
+      'Stone-milled sourdough loaves & morning pastries',
+    );
+    await page.getByTestId('merchant-shop-edit-profile-btn').click();
+    await page.getByTestId('merchant-shop-tagline-input').fill(origMobileTagline);
+    await page.getByTestId('merchant-shop-save-btn').click();
+    await expect(page.getByTestId('merchant-shop-modal')).toBeHidden();
 
     await page.getByTestId('merchant-shop-settings-toggle').click();
     await expect(page.getByTestId('merchant-shop-settings-toggle')).toContainText(

@@ -17,6 +17,7 @@ import React, {
 } from 'react';
 import { PICKUP_SLOTS } from '@/data/demo-customer-data';
 import {
+  ApiError,
   createOrder as apiCreateOrder,
   fetchCities,
   fetchMe,
@@ -36,6 +37,60 @@ interface ShopConflictPrompt {
 
 const TOKEN_STORAGE_KEY = 'quickpick_access_token';
 const RECENT_SEARCHES_KEY = 'quickpick_recent_searches';
+const CART_STORAGE_KEY = 'quickpick_web_cart_v1';
+
+interface PersistedCartPayload {
+  shopId: string;
+  items: CartItem[];
+  pickupSlotId?: string;
+  pickupNotes?: string;
+}
+
+function parsePersistedCart(raw: string | null): {
+  items: CartItem[];
+  pickupSlotId?: string;
+  pickupNotes?: string;
+} {
+  if (!raw) return { items: [] };
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistedCartPayload>;
+    if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) {
+      return { items: [] };
+    }
+    const firstShopId = parsed.shopId || parsed.items[0]?.shopId;
+    if (typeof firstShopId !== 'string' || !firstShopId) {
+      return { items: [] };
+    }
+    const validItems: CartItem[] = [];
+    for (const item of parsed.items) {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        !item.product ||
+        typeof item.product.id !== 'string' ||
+        typeof item.product.priceMinor !== 'number' ||
+        typeof item.product.stockCount !== 'number' ||
+        item.shopId !== firstShopId ||
+        !Number.isInteger(item.quantity) ||
+        item.quantity < 1
+      ) {
+        continue;
+      }
+      const clampedQty = Math.min(item.quantity, Math.max(1, item.product.stockCount));
+      validItems.push({
+        ...item,
+        quantity: clampedQty,
+      });
+    }
+    return {
+      items: validItems,
+      pickupSlotId: typeof parsed.pickupSlotId === 'string' ? parsed.pickupSlotId : undefined,
+      pickupNotes: typeof parsed.pickupNotes === 'string' ? parsed.pickupNotes : undefined,
+    };
+  } catch {
+    return { items: [] };
+  }
+}
 
 interface CustomerStoreContextValue {
   cities: CitySummary[];
@@ -104,11 +159,45 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartHydrated, setCartHydrated] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [shopConflict, setShopConflict] = useState<ShopConflictPrompt | null>(null);
   const [selectedPickupSlot, setSelectedPickupSlot] = useState<PickupSlot>(PICKUP_SLOTS[0]);
   const [pickupNotes, setPickupNotes] = useState('');
   const [lastCreatedOrder, setLastCreatedOrder] = useState<OrderSummary | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const restored = parsePersistedCart(window.localStorage.getItem(CART_STORAGE_KEY));
+    if (restored.items.length > 0) {
+      setCartItems(restored.items);
+      if (restored.pickupSlotId) {
+        const matched = PICKUP_SLOTS.find((s) => s.id === restored.pickupSlotId);
+        if (matched) setSelectedPickupSlot(matched);
+      }
+      if (restored.pickupNotes) {
+        setPickupNotes(restored.pickupNotes);
+      }
+    } else if (window.localStorage.getItem(CART_STORAGE_KEY)) {
+      window.localStorage.removeItem(CART_STORAGE_KEY);
+    }
+    setCartHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!cartHydrated || typeof window === 'undefined') return;
+    if (cartItems.length === 0) {
+      window.localStorage.removeItem(CART_STORAGE_KEY);
+      return;
+    }
+    const payload: PersistedCartPayload = {
+      shopId: cartItems[0].shopId,
+      items: cartItems,
+      pickupSlotId: selectedPickupSlot.id,
+      pickupNotes,
+    };
+    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(payload));
+  }, [cartHydrated, cartItems, pickupNotes, selectedPickupSlot.id]);
 
   const loadCities = useCallback(async () => {
     setCitiesLoading(true);
@@ -162,8 +251,15 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
         setAuthToken(storedToken);
         setAuthUser(user);
       })
-      .catch(() => {
-        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      .catch((err) => {
+        // Preserve session on temporary server/network outages; clear only on 401/403 auth failure
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+          setAuthToken(null);
+          setAuthUser(null);
+        } else {
+          setAuthToken(storedToken);
+        }
       })
       .finally(() => {
         setAuthLoading(false);
@@ -371,6 +467,10 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
 
   const clearCart = useCallback(() => {
     setCartItems([]);
+    setPickupNotes('');
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(CART_STORAGE_KEY);
+    }
   }, []);
 
   const selectPickupSlotById = useCallback((slotId: string) => {
@@ -387,23 +487,34 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     }
 
     const shopId = cartItems[0].shopId;
-    const order = await apiCreateOrder(authToken, {
-      shopId,
-      items: cartItems.map((item) => ({
-        productId: item.product.id,
-        quantity: item.quantity,
-      })),
-      pickupWindowLabel: `${selectedPickupSlot.label} (${selectedPickupSlot.windowText})`,
-      pickupOffsetMinutes: selectedPickupSlot.offsetMinutes,
-      notes: pickupNotes.trim() || undefined,
-    });
+    try {
+      const order = await apiCreateOrder(authToken, {
+        shopId,
+        items: cartItems.map((item) => ({
+          productId: item.product.id,
+          quantity: item.quantity,
+        })),
+        pickupWindowLabel: `${selectedPickupSlot.label} (${selectedPickupSlot.windowText})`,
+        pickupOffsetMinutes: selectedPickupSlot.offsetMinutes,
+        notes: pickupNotes.trim() || undefined,
+      });
 
-    setLastCreatedOrder(order);
-    setCartItems([]);
-    setPickupNotes('');
-    setIsCartOpen(false);
-    return order;
-  }, [authToken, cartItems, pickupNotes, selectedPickupSlot]);
+      setLastCreatedOrder(order);
+      setCartItems([]);
+      setPickupNotes('');
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(CART_STORAGE_KEY);
+      }
+      setIsCartOpen(false);
+      return order;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        signOut();
+        throw new Error('Your session has expired. Please sign in again to place your order.');
+      }
+      throw err;
+    }
+  }, [authToken, cartItems, pickupNotes, selectedPickupSlot, signOut]);
 
   const value: CustomerStoreContextValue = {
     cities,

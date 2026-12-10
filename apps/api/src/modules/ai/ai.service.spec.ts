@@ -234,4 +234,101 @@ describe('AiService', () => {
     expect(res.intent.needsClarification).toBe(true);
     expect(res.intent.clarificationPrompt).toContain('Vizianagaram');
   });
+
+  it('filters out shops outside requested radiusKm and enforces 5 km default on near-me queries', async () => {
+    mockGemini.extractIntent.mockRejectedValue(
+      new GeminiUnavailableError('missing_api_key', 'Missing key'),
+    );
+
+    const within3Res = await aiService.smartSearch({
+      query: 'Find sourdough within 3 km',
+      cityId: 'bengaluru',
+      lat: 12.9716,
+      lng: 77.5946,
+    });
+    expect(within3Res.intent.radiusKm).toBe(3);
+    expect(within3Res.intent.keywords).not.toContain('km');
+    expect(within3Res.intent.keywords).not.toContain('within');
+    // shop-hearth-crumb at 12.9784, 77.6408 is ~5.07 km from 12.9716, 77.5946
+    expect(within3Res.shops).toEqual([]);
+    expect(within3Res.products).toEqual([]);
+
+    const within6Res = await aiService.smartSearch({
+      query: 'Find sourdough within 6 km',
+      cityId: 'bengaluru',
+      lat: 12.9716,
+      lng: 77.5946,
+    });
+    expect(within6Res.intent.radiusKm).toBe(6);
+    expect(within6Res.shops).toHaveLength(1);
+    expect(within6Res.shops[0].shop.id).toBe('shop-hearth-crumb');
+
+    const nearMeRes = await aiService.smartSearch({
+      query: 'Find sourdough near me',
+      cityId: 'bengaluru',
+      lat: 12.9784,
+      lng: 77.6408,
+    });
+    expect(nearMeRes.intent.radiusKm).toBe(5);
+    expect(nearMeRes.shops).toHaveLength(1);
+  });
+
+  it('supports same-shop multi-product search and excludes partial shops missing an item', async () => {
+    mockGemini.extractIntent.mockRejectedValue(
+      new GeminiUnavailableError('missing_api_key', 'Missing key'),
+    );
+
+    const partialShop = {
+      ...seededShops[0],
+      id: 'shop-partial',
+      name: 'Partial Bakery',
+      products: [seededShops[0].products[0]],
+    };
+    const completeShop = {
+      ...seededShops[0],
+      id: 'shop-complete',
+      name: 'Complete Bakery',
+      products: [
+        seededShops[0].products[0],
+        {
+          id: 'prod-comp-eggs',
+          shopId: 'shop-complete',
+          name: 'Farm Free-Range Eggs (Pack of 6)',
+          category: 'Dairy',
+          description: 'Fresh local farm eggs',
+          priceMinor: 9500,
+          currency: 'INR',
+          stockCount: 8,
+          isAvailable: true,
+          moderationStatus: ProductModerationStatus.APPROVED,
+          unitLabel: '6 pcs',
+          badge: null,
+          imageUrl: null,
+        },
+      ],
+    };
+    mockPrisma.shop.findMany.mockResolvedValueOnce([partialShop, completeShop]);
+
+    const res = await aiService.smartSearch({
+      query: 'I need sourdough and eggs from the same shop',
+      cityId: 'bengaluru',
+    });
+
+    expect(res.intent.requestedItems).toEqual(['sourdough', 'eggs']);
+    expect(res.shops).toHaveLength(1);
+    expect(res.shops[0].shop.id).toBe('shop-complete');
+    expect(res.shops[0].matchedItemTerms).toEqual(['sourdough', 'eggs']);
+    expect(res.shops[0].missingItemTerms).toEqual([]);
+
+    // When zero shops carry both items, no partial shop is falsely returned as complete match
+    mockPrisma.shop.findMany.mockResolvedValueOnce([partialShop]);
+    const missRes = await aiService.smartSearch({
+      query: 'I need sourdough and eggs from the same shop',
+      cityId: 'bengaluru',
+    });
+    expect(missRes.shops).toEqual([]);
+    expect(missRes.products).toEqual([]);
+    expect(missRes.intent.needsClarification).toBe(true);
+    expect(missRes.intent.clarificationPrompt).toContain('all requested items');
+  });
 });

@@ -4,18 +4,18 @@
 
 **Quick Pick** is a local-shop pre-order and pickup platform built around neighborhood retail. Customers discover nearby approved shops, use natural-language Gemini AI smart search (with deterministic local fallback), reserve in-stock items for a chosen pickup window (Pay at Pickup), and collect orders using a 6-digit pickup verification code. Merchants manage queues, fulfillment transitions, counter pickup verification, inventory, and open/closed status across both Web and Mobile. Administrators govern shop approvals, account status, product moderation, and platform analytics.
 
-> **Current Project Stage:** QP-02 through QP-10 platform integration implemented and verified against local PostgreSQL, NestJS API, Next.js Web, Customer Expo App, and Merchant Expo App.
+> **Current Project Stage:** Portfolio-complete full-stack platform across NestJS API, PostgreSQL + Prisma, Next.js Web (Customer, Merchant, Admin), Customer Expo App, and Merchant Expo App.
 
 ---
 
 ## Applications
 
-1. **Customer Website** (`apps/web`: `/`, `/customer`, `/customer/shops/[id]`, `/customer/orders/confirmation`) — Search-first discovery, Gemini Smart Search + deterministic fallback, city/geolocation filtering, cart, pickup slot checkout, and 6-digit pickup pass.
-2. **Merchant Website** (`apps/web/merchant`) — Live order queue, order status transitions (`PENDING -> CONFIRMED -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP`), counter pickup verification, catalog CRUD, and store open/closed toggle.
+1. **Customer Website** (`apps/web`: `/`, `/customer`, `/customer/shops/[id]`, `/customer/orders`, `/customer/orders/confirmation`) — Search-first discovery, Gemini Smart Search + deterministic fallback with configurable 1–10 km nearby radius & same-shop multi-product matching, city/geolocation filtering, persistent cart, pickup slot checkout, order history, self-service cancellation, and 6-digit pickup pass.
+2. **Merchant Website** (`apps/web/merchant`) — Shop onboarding & profile editing (`POST /api/shops`, `PATCH /api/shops/:id`), live 20-second order queue auto-refresh, order status transitions (`PENDING -> CONFIRMED -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP`), counter pickup verification, catalog CRUD, and store open/closed toggle.
 3. **Admin Console** (`apps/web/admin`) — PostgreSQL-backed overview metrics, shop approval/suspension/rejection, customer & merchant account governance, order oversight, product moderation, and pay-at-pickup analytics.
-4. **Customer Mobile App** (`apps/mobile`) — Dedicated Expo React Native customer app with search-first home, `expo-location` GPS discovery, Gemini Smart Search, shop catalogs, cart, pay-at-pickup checkout, `expo-secure-store` JWT persistence, order history, and Light/Dark themes.
-5. **Merchant Mobile App** (`apps/merchant-mobile`) — Dedicated Expo React Native partner app with strict `MERCHANT`-role login gate, multi-shop switching, daily metrics, order acceptance/preparation workflow, 6-digit pickup code verification, product/stock CRUD modal, store open/closed toggle, and Light/Dark themes.
-6. **Backend API** (`apps/api`) — NestJS Modular Monolith with Prisma ORM (`postgresql`), JWT + `@Roles(...)` RBAC, atomic stock/order transactions, Swagger OpenAPI (`/api/docs`), backend-only `@google/genai` smart search (`POST /api/ai/smart-search`), and sliding-window rate limiting on auth/pickup/AI endpoints.
+4. **Customer Mobile App** (`apps/mobile`) — Dedicated Expo React Native customer app with search-first home, `expo-location` GPS discovery, Gemini Smart Search (radius & same-shop bundle support), shop catalogs with product imagery, cart, pay-at-pickup checkout, `expo-secure-store` JWT persistence, order history & self-service cancellation, vector tab navigation, and Light/Dark themes.
+5. **Merchant Mobile App** (`apps/merchant-mobile`) — Dedicated Expo React Native partner app with strict `MERCHANT`-role login gate, shop creation onboarding & profile editor, multi-shop switching, 20-second active order queue polling, daily metrics, order acceptance/preparation workflow, 6-digit pickup code verification, product/stock CRUD modal, store open/closed toggle, vector tab navigation, and Light/Dark themes.
+6. **Backend API** (`apps/api`) — NestJS Modular Monolith with Prisma ORM (`postgresql`), JWT + `@Roles(...)` RBAC, atomic stock/order transactions (including `PATCH /api/orders/:id/cancel`), shop ownership governance (`PATCH /api/shops/:id`), Swagger OpenAPI (`/api/docs`), backend-only `@google/genai` smart search (`POST /api/ai/smart-search`), and sliding-window rate limiting on auth/pickup/AI endpoints.
 
 ---
 

@@ -330,4 +330,82 @@ describe('OrdersService', () => {
     ).rejects.toThrow(ConflictException);
     expect(txMock.product.update).not.toHaveBeenCalled();
   });
+
+  it('cancels customer-owned PENDING order and restores stock transactionally', async () => {
+    txMock.order.findUnique
+      .mockResolvedValueOnce({
+        id: 'ord-cust-1',
+        customerId: 'cust-1',
+        status: OrderStatus.PENDING,
+        items: [{ productId: 'p1', quantity: 2 }],
+      })
+      .mockResolvedValueOnce({
+        id: 'ord-cust-1',
+        orderNumber: 'QP-20261210-1234',
+        customerId: 'cust-1',
+        shopId: 'shop-1',
+        status: OrderStatus.CANCELLED,
+        pickupCode: '918273',
+        pickupWindowLabel: 'In 20 mins',
+        pickupWindowStart: new Date('2026-12-10T10:00:00Z'),
+        pickupWindowEnd: new Date('2026-12-10T10:30:00Z'),
+        totalMinor: 20000,
+        notes: null,
+        createdAt: new Date('2026-12-10T09:40:00Z'),
+        customer: { fullName: 'Customer', email: 'c@quickpick.local' },
+        shop: { name: 'Bakery', address: 'Rd', pickupInstructions: 'Counter' },
+        items: [
+          {
+            id: 'oi-1',
+            orderId: 'ord-cust-1',
+            productId: 'p1',
+            productNameSnapshot: 'Loaf',
+            unitPriceMinor: 10000,
+            quantity: 2,
+          },
+        ],
+      });
+    txMock.order.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const cancelled = await ordersService.cancelCustomerOrder('ord-cust-1', 'cust-1');
+    expect(cancelled.status).toBe(OrderStatus.CANCELLED);
+    expect(txMock.product.update).toHaveBeenCalledWith({
+      where: { id: 'p1' },
+      data: { stockCount: { increment: 2 } },
+    });
+  });
+
+  it('denies cancelling another user order and rejects cancelling PREPARING or duplicate CANCELLED orders', async () => {
+    txMock.order.findUnique.mockResolvedValueOnce({
+      id: 'ord-other',
+      customerId: 'cust-other',
+      status: OrderStatus.PENDING,
+      items: [],
+    });
+
+    await expect(ordersService.cancelCustomerOrder('ord-other', 'cust-1')).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    txMock.order.findUnique.mockResolvedValueOnce({
+      id: 'ord-prep',
+      customerId: 'cust-1',
+      status: OrderStatus.PREPARING,
+      items: [],
+    });
+    await expect(ordersService.cancelCustomerOrder('ord-prep', 'cust-1')).rejects.toThrow(
+      BadRequestException,
+    );
+
+    txMock.order.findUnique.mockResolvedValueOnce({
+      id: 'ord-dup',
+      customerId: 'cust-1',
+      status: OrderStatus.CANCELLED,
+      items: [],
+    });
+    await expect(ordersService.cancelCustomerOrder('ord-dup', 'cust-1')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(txMock.product.update).not.toHaveBeenCalled();
+  });
 });

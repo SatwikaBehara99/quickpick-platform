@@ -35,6 +35,7 @@ import {
 import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
 import {
   MobileApiError,
+  cancelCustomerOrder,
   createCustomerOrder,
   fetchCities,
   smartSearchCatalog,
@@ -304,5 +305,44 @@ describe('Mobile API client', () => {
       .mockRejectedValueOnce(new TypeError('Network request failed')) as unknown as typeof fetch;
 
     await expect(fetchCities()).rejects.toMatchObject({ statusCode: 0 });
+  });
+
+  it('forwards radiusKm in smartSearchCatalog and invokes PATCH /orders/:id/cancel with JWT', async () => {
+    const mockFetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          source: 'fallback',
+          aiAvailable: false,
+          intent: { radiusKm: 5, requestedItems: ['bread', 'eggs'] },
+          shops: [],
+          products: [],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'ord-99', status: 'CANCELLED' }),
+      });
+    global.fetch = mockFetch as unknown as typeof fetch;
+
+    const searchRes = await smartSearchCatalog({
+      query: 'bread and eggs within 5 km',
+      cityId: 'bengaluru',
+      radiusKm: 5,
+    });
+    expect(searchRes.intent.radiusKm).toBe(5);
+    const [, searchInit] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(searchInit.body as string)).toMatchObject({
+      query: 'bread and eggs within 5 km',
+      radiusKm: 5,
+    });
+
+    const cancelled = await cancelCustomerOrder('cust-jwt', 'ord-99');
+    expect(cancelled.status).toBe('CANCELLED');
+    const [cancelUrl, cancelInit] = mockFetch.mock.calls[1] as [string, RequestInit];
+    expect(cancelUrl).toMatch(/\/orders\/ord-99\/cancel$/);
+    expect(cancelInit.method).toBe('PATCH');
+    expect((cancelInit.headers as Record<string, string>).Authorization).toBe('Bearer cust-jwt');
   });
 });

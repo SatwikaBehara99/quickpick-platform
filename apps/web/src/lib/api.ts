@@ -186,6 +186,16 @@ export function fetchMyOrders(token: string): Promise<OrderSummary[]> {
   return request<OrderSummary[]>('/orders/my', { token });
 }
 
+export function cancelCustomerOrder(
+  token: string,
+  orderId: string,
+): Promise<OrderSummary> {
+  return request<OrderSummary>(`/orders/${encodeURIComponent(orderId)}/cancel`, {
+    method: 'PATCH',
+    token,
+  });
+}
+
 export function registerMerchant(payload: {
   email: string;
   password: string;
@@ -210,6 +220,55 @@ export function toggleMerchantShopOpen(
     method: 'PATCH',
     token,
     body: JSON.stringify({ isOpen }),
+  });
+}
+
+export function createMerchantShop(
+  token: string,
+  payload: {
+    cityId: string;
+    name: string;
+    neighborhood: string;
+    category: string;
+    tagline?: string;
+    description?: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+    isOpen?: boolean;
+    prepMinutesMin?: number;
+    prepMinutesMax?: number;
+    openHours?: string;
+    pickupInstructions?: string;
+  },
+): Promise<ShopSummary> {
+  return request<ShopSummary>('/shops', {
+    method: 'POST',
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateMerchantShopProfile(
+  token: string,
+  shopId: string,
+  payload: {
+    name?: string;
+    category?: string;
+    neighborhood?: string;
+    tagline?: string;
+    description?: string;
+    address?: string;
+    prepMinutesMin?: number;
+    prepMinutesMax?: number;
+    openHours?: string;
+    pickupInstructions?: string;
+  },
+): Promise<ShopSummary> {
+  return request<ShopSummary>(`/shops/${encodeURIComponent(shopId)}`, {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify(payload),
   });
 }
 
@@ -476,6 +535,8 @@ export function smartSearchCatalog(
     openOnly?: boolean;
     lat?: number;
     lng?: number;
+    radiusKm?: number;
+    allCities?: boolean;
   },
   signal?: AbortSignal,
 ): Promise<SmartSearchResponse> {

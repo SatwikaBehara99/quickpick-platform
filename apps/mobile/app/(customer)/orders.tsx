@@ -1,4 +1,4 @@
-import { UserRole } from '@quickpick/shared-types';
+import { OrderStatus, UserRole } from '@quickpick/shared-types';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
@@ -114,17 +114,32 @@ export default function MobileOrdersScreen() {
                       </Text>
                     </View>
 
-                    <View
-                      style={[
-                        styles.codeBar,
-                        { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-                      ]}
-                    >
-                      <Text style={[styles.codeLabel, { color: colors.fgMuted }]}>Pickup Code</Text>
-                      <Text style={[styles.codeValue, { color: colors.brand }]}>
-                        {order.pickupCode}
-                      </Text>
-                    </View>
+                    {order.status === OrderStatus.CANCELLED ||
+                    order.status === OrderStatus.REJECTED ? (
+                      <View
+                        style={[
+                          styles.codeBar,
+                          { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                        ]}
+                      >
+                        <Text style={[styles.codeLabel, { color: colors.fgMuted }]}>Status</Text>
+                        <Text style={[styles.metaText, { color: colors.dangerFg, fontWeight: '700' }]}>
+                          {meta.label}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View
+                        style={[
+                          styles.codeBar,
+                          { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                        ]}
+                      >
+                        <Text style={[styles.codeLabel, { color: colors.fgMuted }]}>Pickup Code</Text>
+                        <Text style={[styles.codeValue, { color: colors.brand }]}>
+                          {order.pickupCode}
+                        </Text>
+                      </View>
+                    )}
                   </MobileCard>
                 </Pressable>
               );

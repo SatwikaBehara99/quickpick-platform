@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { MerchantHeader } from '../../src/components/MerchantHeader';
 import { MerchantOrderCard } from '../../src/components/MerchantOrderCard';
+import { ShopFormModal } from '../../src/components/ShopFormModal';
 import {
   MerchantBadge,
   MerchantButton,
@@ -29,6 +30,7 @@ export default function MerchantOverviewScreen() {
   const {
     authUser,
     shops,
+    cities,
     activeShop,
     setSelectedShopId,
     summary,
@@ -39,12 +41,15 @@ export default function MerchantOverviewScreen() {
     refreshDashboard,
     changeOrderStatus,
     toggleShopOpen,
+    createShop,
+    updateShopProfile,
   } = useMerchantApp();
 
   const [togglingOpen, setTogglingOpen] = useState(false);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [createShopVisible, setCreateShopVisible] = useState(false);
 
   const urgentOrders = useMemo(
     () =>
@@ -120,7 +125,9 @@ export default function MerchantOverviewScreen() {
         ) : !activeShop ? (
           <MerchantEmptyState
             title="No shop linked to your account"
-            description="No merchant shop profile was found for this account yet."
+            description="Create your store profile now to submit it for Quick Pick verification and manage products."
+            actionLabel="Create Your Shop"
+            onAction={() => setCreateShopVisible(true)}
           />
         ) : (
           <>
@@ -283,6 +290,21 @@ export default function MerchantOverviewScreen() {
           </>
         )}
       </ScrollView>
+
+      <ShopFormModal
+        visible={createShopVisible}
+        mode="create"
+        shop={null}
+        cities={cities}
+        onClose={() => setCreateShopVisible(false)}
+        onCreateShop={async (payload) => {
+          const created = await createShop(payload);
+          setActionFeedback(`Submitted ${created.name} for approval.`);
+        }}
+        onUpdateShop={async (shopId, payload) => {
+          await updateShopProfile(shopId, payload);
+        }}
+      />
     </View>
   );
 }

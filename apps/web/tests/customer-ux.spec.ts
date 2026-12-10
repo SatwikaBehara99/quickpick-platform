@@ -165,8 +165,11 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
     });
     await assertNoHorizontalOverflow(page, 'shop detail light');
 
-    // 5. Add Item to Cart -> Sign In via Auth Modal -> Checkout -> Order Confirmation
+    // 5. Add Item to Cart -> Verify Cart Persistence on reload -> Sign In via Auth Modal -> Checkout
     await page.getByTestId('add-product-prod-hc-1').click();
+    await expect(page.getByTestId('floating-cart-btn')).toBeVisible();
+
+    await page.reload();
     await expect(page.getByTestId('floating-cart-btn')).toBeVisible();
     await page.getByTestId('floating-cart-btn').click();
 
@@ -195,7 +198,8 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
     await page.waitForURL('**/customer/orders/confirmation?orderId=*');
 
     await expect(page.getByText('Pre-Order Confirmed')).toBeVisible();
-    await expect(page.getByTestId('order-number')).toContainText('QP-');
+    const orderNumberText = (await page.getByTestId('order-number').innerText()).trim();
+    expect(orderNumberText).toContain('QP-');
     await expect(page.getByTestId('pickup-code')).toHaveText(/^\d{6}$/);
 
     await page.screenshot({
@@ -208,6 +212,17 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
       fullPage: true,
     });
     await assertNoHorizontalOverflow(page, 'confirmation dark');
+
+    // 5b. Visit Customer Order History (/customer/orders) & verify self-service cancellation restores state
+    await page.getByRole('link', { name: 'My Orders' }).first().click();
+    await page.waitForURL('**/customer/orders');
+    await expect(page.getByTestId(`customer-order-card-${orderNumberText}`)).toBeVisible();
+    await page.getByTestId(`cancel-order-${orderNumberText}`).click();
+    await page.getByTestId('confirm-cancel-order-btn').click();
+    await expect(page.getByTestId('order-cancel-feedback')).toContainText(orderNumberText);
+    await expect(page.getByTestId(`customer-order-card-${orderNumberText}`)).toContainText(
+      'Cancelled',
+    );
 
     // 6. Verify Merchant & Admin role gates block customer role cleanly
     await page.goto('/merchant');

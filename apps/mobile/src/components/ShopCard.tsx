@@ -9,10 +9,12 @@ import { MobileBadge, MobileCard } from './MobileUI';
 export function ShopCard({
   shop,
   highlightedProductNames = [],
+  bundleMatchLabel,
   onPress,
 }: {
   shop: ShopSummary;
   highlightedProductNames?: string[];
+  bundleMatchLabel?: string;
   onPress: () => void;
 }) {
   const { colors } = useMobileTheme();
@@ -54,7 +56,7 @@ export function ShopCard({
           </Text>
         </View>
 
-        {highlightedProductNames.length > 0 && (
+        {(bundleMatchLabel || highlightedProductNames.length > 0) && (
           <View
             style={[
               styles.matchPill,
@@ -62,7 +64,9 @@ export function ShopCard({
             ]}
           >
             <Text numberOfLines={1} style={[styles.matchText, { color: colors.brandSoftFg }]}>
-              Matches: {highlightedProductNames.slice(0, 2).join(', ')}
+              {bundleMatchLabel
+                ? `${bundleMatchLabel}${highlightedProductNames.length > 0 ? ` · ${highlightedProductNames.slice(0, 3).join(', ')}` : ''}`
+                : `Matches: ${highlightedProductNames.slice(0, 2).join(', ')}`}
             </Text>
           </View>
         )}

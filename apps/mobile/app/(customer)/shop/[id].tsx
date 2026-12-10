@@ -1,7 +1,9 @@
+import { Ionicons } from '@expo/vector-icons';
 import { ProductSummary, ShopSummary } from '@quickpick/shared-types';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -46,6 +48,7 @@ export default function MobileShopDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [productQuery, setProductQuery] = useState('');
   const [productCategory, setProductCategory] = useState('All');
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const loadShop = useCallback(async () => {
     if (!id) return;
@@ -239,29 +242,59 @@ export default function MobileShopDetailScreen() {
               filteredProducts.map((product: ProductSummary) => {
                 const inStock = product.isAvailable && product.stockCount > 0;
                 const qty = quantityInCart(product.id);
+                const showProductImage = Boolean(product.imageUrl) && !failedImages[product.id];
                 return (
                   <MobileCard key={product.id} testID={`mobile-product-${product.id}`} style={styles.productCard}>
-                    <View style={styles.badgeRow}>
-                      <MobileBadge label={product.category} tone="neutral" />
-                      <MobileBadge
-                        label={
-                          !product.isAvailable
-                            ? 'Unavailable'
-                            : product.stockCount <= 0
-                              ? 'Out of Stock'
-                              : `${product.stockCount} in stock`
-                        }
-                        tone={inStock ? 'success' : 'danger'}
-                      />
-                      {product.badge ? <MobileBadge label={product.badge} tone="brand" /> : null}
-                    </View>
+                    <View style={styles.productTopRow}>
+                      {showProductImage ? (
+                        <Image
+                          testID={`mobile-product-image-${product.id}`}
+                          source={{ uri: product.imageUrl! }}
+                          accessibilityLabel={product.name}
+                          onError={() =>
+                            setFailedImages((prev) => ({ ...prev, [product.id]: true }))
+                          }
+                          style={[
+                            styles.productThumb,
+                            { borderColor: colors.border, backgroundColor: colors.surfaceMuted },
+                          ]}
+                        />
+                      ) : (
+                        <View
+                          testID={`mobile-product-fallback-${product.id}`}
+                          style={[
+                            styles.productThumbFallback,
+                            { borderColor: colors.border, backgroundColor: colors.surfaceMuted },
+                          ]}
+                        >
+                          <Ionicons name="basket-outline" size={24} color={colors.fgMuted} />
+                        </View>
+                      )}
 
-                    <Text style={[styles.productName, { color: colors.fg }]}>{product.name}</Text>
-                    {product.description ? (
-                      <Text style={[styles.productDesc, { color: colors.fgSecondary }]}>
-                        {product.description}
-                      </Text>
-                    ) : null}
+                      <View style={{ flex: 1, gap: 6 }}>
+                        <View style={styles.badgeRow}>
+                          <MobileBadge label={product.category} tone="neutral" />
+                          <MobileBadge
+                            label={
+                              !product.isAvailable
+                                ? 'Unavailable'
+                                : product.stockCount <= 0
+                                  ? 'Out of Stock'
+                                  : `${product.stockCount} in stock`
+                            }
+                            tone={inStock ? 'success' : 'danger'}
+                          />
+                          {product.badge ? <MobileBadge label={product.badge} tone="brand" /> : null}
+                        </View>
+
+                        <Text style={[styles.productName, { color: colors.fg }]}>{product.name}</Text>
+                        {product.description ? (
+                          <Text style={[styles.productDesc, { color: colors.fgSecondary }]}>
+                            {product.description}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
 
                     <View style={[styles.productFooter, { borderTopColor: colors.border }]}>
                       <View>
@@ -373,6 +406,22 @@ const styles = StyleSheet.create({
   catText: { fontSize: 12, fontWeight: '700' },
   catalogHeading: { fontSize: 17, fontWeight: '800' },
   productCard: { gap: 8 },
+  productTopRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  productThumb: {
+    width: 68,
+    height: 68,
+    borderRadius: 12,
+    borderWidth: 1,
+    resizeMode: 'cover',
+  },
+  productThumbFallback: {
+    width: 68,
+    height: 68,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   productName: { fontSize: 16, fontWeight: '800' },
   productDesc: { fontSize: 13, lineHeight: 18 },
   productFooter: {

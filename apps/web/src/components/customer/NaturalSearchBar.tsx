@@ -80,9 +80,8 @@ export function NaturalSearchBar({
       <div className="relative">
         <form
           onSubmit={handleSubmit}
-          className={`flex flex-col gap-2 rounded-2xl border border-border-strong bg-surface p-2 shadow-soft transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20 sm:flex-row sm:items-center ${
-            compact ? '' : 'sm:p-2.5'
-          }`}
+          className={`flex flex-col gap-2 rounded-2xl border border-border-strong bg-surface p-2 shadow-soft transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20 sm:flex-row sm:items-center ${compact ? '' : 'sm:p-2.5'
+            }`}
         >
           <div className="relative flex flex-1 items-center">
             <SearchIcon className="pointer-events-none absolute left-3.5 h-4 w-4 text-fg-muted" />
@@ -95,9 +94,8 @@ export function NaturalSearchBar({
               onBlur={() => setTimeout(() => setFocused(false), 160)}
               onChange={(e) => onChange(e.target.value)}
               placeholder="Search items, quantities, or shops near you..."
-              className={`w-full bg-transparent pl-10 pr-3 text-fg placeholder:text-fg-muted outline-none ${
-                compact ? 'py-2 text-sm' : 'py-2.5 text-sm sm:text-base'
-              }`}
+              className={`w-full bg-transparent pl-10 pr-3 text-fg placeholder:text-fg-muted outline-none ${compact ? 'py-2 text-sm' : 'py-2.5 text-sm sm:text-base'
+                }`}
             />
           </div>
 
@@ -239,14 +237,26 @@ export function NaturalSearchBar({
               const effectiveLocation = smartResult
                 ? smartResult.intent.locationPreference
                 : activeIntent?.locationPreference;
+              const effectiveRadiusKm = smartResult
+                ? smartResult.intent.radiusKm
+                : activeIntent?.radiusKm;
+              const effectiveRequestedItems = smartResult
+                ? smartResult.intent.requestedItems
+                : activeIntent?.requestedItems;
               const effectivePickup = smartResult
                 ? smartResult.intent.pickupPreference
                 : activeIntent?.pickupPreference;
 
               return (
                 <>
-                  {effectiveProductQuery && (
-                    <Badge variant="brand">Item: {effectiveProductQuery}</Badge>
+                  {effectiveRequestedItems && effectiveRequestedItems.length >= 2 ? (
+                    <Badge variant="brand">
+                      Same-Shop Items: {effectiveRequestedItems.join(' + ')}
+                    </Badge>
+                  ) : (
+                    effectiveProductQuery && (
+                      <Badge variant="brand">Item: {effectiveProductQuery}</Badge>
+                    )
                   )}
                   {effectiveQuantity !== null && effectiveQuantity !== undefined && (
                     <Badge variant="brand">
@@ -259,6 +269,9 @@ export function NaturalSearchBar({
                   )}
                   {effectiveLocation && (
                     <Badge variant="neutral">Location: {effectiveLocation}</Badge>
+                  )}
+                  {effectiveRadiusKm !== null && effectiveRadiusKm !== undefined && (
+                    <Badge variant="neutral">Within {effectiveRadiusKm} km</Badge>
                   )}
                   {effectivePickup && (
                     <Badge variant="success">Pickup: {effectivePickup}</Badge>

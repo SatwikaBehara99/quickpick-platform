@@ -139,6 +139,8 @@ export function smartSearchCatalog(payload: {
   openOnly?: boolean;
   lat?: number;
   lng?: number;
+  radiusKm?: number;
+  allCities?: boolean;
 }): Promise<SmartSearchResponse> {
   return request<SmartSearchResponse>('/ai/smart-search', {
     method: 'POST',
@@ -170,4 +172,11 @@ export function fetchMyOrders(token: string): Promise<OrderSummary[]> {
 
 export function fetchOrderById(token: string, orderId: string): Promise<OrderSummary> {
   return request<OrderSummary>(`/orders/${encodeURIComponent(orderId)}`, { token });
+}
+
+export function cancelCustomerOrder(token: string, orderId: string): Promise<OrderSummary> {
+  return request<OrderSummary>(`/orders/${encodeURIComponent(orderId)}/cancel`, {
+    method: 'PATCH',
+    token,
+  });
 }

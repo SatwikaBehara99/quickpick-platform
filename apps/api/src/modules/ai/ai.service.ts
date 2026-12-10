@@ -65,6 +65,13 @@ export class AiService {
     const effectiveCategory =
       dto.category && dto.category !== 'All' ? dto.category : intent.category;
     const effectiveOpenOnly = Boolean(dto.openOnly || intent.openOnly);
+    const effectiveRadiusKm = dto.allCities
+      ? null
+      : (dto.radiusKm ?? intent.radiusKm ?? null);
+    const requestedItems = (intent.requestedItems ?? []).filter(
+      (item) => item.trim().length > 0,
+    );
+    const isMultiProductQuery = requestedItems.length >= 2;
 
     const isGenericNearMe =
       !intent.locationPreference ||
@@ -171,38 +178,60 @@ export class AiService {
         shop.longitude,
       );
 
+      if (effectiveRadiusKm !== null && distanceKm > effectiveRadiusKm) {
+        continue;
+      }
+
       const shopProducts = shop.products.map((p) => this.toProductSummary(p));
       const categoryMatchesShop =
         !effectiveCategory ||
         shop.category.toLowerCase() === effectiveCategory.toLowerCase();
 
       const matchedProducts: ProductSummary[] = [];
+      const matchedItemTerms: string[] = [];
+      const missingItemTerms: string[] = [];
       let bestProductScore = 0;
 
-      for (const product of shopProducts) {
-        if (!product.isAvailable) continue;
+      if (isMultiProductQuery) {
+        for (const itemTerm of requestedItems) {
+          const itemTokens = itemTerm
+            .toLowerCase()
+            .split(/\s+/)
+            .filter((t) => t.length >= 2);
+          let foundForTerm = false;
 
-        const scoreInfo = this.scoreProduct(
-          product,
-          queryPhrase,
-          tokens,
-          effectiveCategory,
-          shop.category,
-        );
-
-        if (scoreInfo.score > 0 || (!queryPhrase && categoryMatchesShop && product.stockCount > 0)) {
-          const finalProductScore =
-            scoreInfo.score > 0
-              ? scoreInfo.score + (product.stockCount > 0 ? 15 : -15) + (shop.isOpen ? 10 : 0)
-              : (categoryMatchesShop ? 25 : 0) + (product.stockCount > 0 ? 15 : 0) + (shop.isOpen ? 10 : 0);
-
-          if (queryPhrase && scoreInfo.score === 0) continue;
-
-          matchedProducts.push(product);
-          if (finalProductScore > bestProductScore) {
-            bestProductScore = finalProductScore;
+          for (const product of shopProducts) {
+            if (!product.isAvailable) continue;
+            const scoreInfo = this.scoreProduct(
+              product,
+              itemTerm.toLowerCase(),
+              itemTokens,
+              effectiveCategory,
+              shop.category,
+            );
+            if (scoreInfo.score > 0 && product.stockCount > 0) {
+              foundForTerm = true;
+              const finalScore = scoreInfo.score + 15 + (shop.isOpen ? 10 : 0);
+              if (finalScore > bestProductScore) bestProductScore = finalScore;
+              if (!matchedProducts.some((p) => p.id === product.id)) {
+                matchedProducts.push(product);
+              }
+            }
           }
 
+          if (foundForTerm) {
+            matchedItemTerms.push(itemTerm);
+          } else {
+            missingItemTerms.push(itemTerm);
+          }
+        }
+
+        // Strict same-shop rule: do not return partial shops missing any requested item
+        if (missingItemTerms.length > 0) {
+          continue;
+        }
+
+        for (const product of matchedProducts) {
           productMatches.push({
             product,
             shopId: shop.id,
@@ -211,9 +240,47 @@ export class AiService {
             shopCityId: shop.cityId,
             shopIsOpen: shop.isOpen,
             distanceKm,
-            relevanceScore: Math.max(1, Math.round(finalProductScore)),
-            matchReason: scoreInfo.reason,
+            relevanceScore: Math.max(1, Math.round(bestProductScore)),
+            matchReason: `Same-shop bundle match (${matchedItemTerms.join(' + ')})`,
           });
+        }
+      } else {
+        for (const product of shopProducts) {
+          if (!product.isAvailable) continue;
+
+          const scoreInfo = this.scoreProduct(
+            product,
+            queryPhrase,
+            tokens,
+            effectiveCategory,
+            shop.category,
+          );
+
+          if (scoreInfo.score > 0 || (!queryPhrase && categoryMatchesShop && product.stockCount > 0)) {
+            const finalProductScore =
+              scoreInfo.score > 0
+                ? scoreInfo.score + (product.stockCount > 0 ? 15 : -15) + (shop.isOpen ? 10 : 0)
+                : (categoryMatchesShop ? 25 : 0) + (product.stockCount > 0 ? 15 : 0) + (shop.isOpen ? 10 : 0);
+
+            if (queryPhrase && scoreInfo.score === 0) continue;
+
+            matchedProducts.push(product);
+            if (finalProductScore > bestProductScore) {
+              bestProductScore = finalProductScore;
+            }
+
+            productMatches.push({
+              product,
+              shopId: shop.id,
+              shopName: shop.name,
+              shopNeighborhood: shop.neighborhood,
+              shopCityId: shop.cityId,
+              shopIsOpen: shop.isOpen,
+              distanceKm,
+              relevanceScore: Math.max(1, Math.round(finalProductScore)),
+              matchReason: scoreInfo.reason,
+            });
+          }
         }
       }
 
@@ -221,21 +288,31 @@ export class AiService {
       const shopPhraseHit = queryPhrase ? shopText.includes(queryPhrase) : false;
       const shopTokenHits = tokens.filter((t) => shopText.includes(t));
 
-      const hasMatch = queryPhrase
-        ? matchedProducts.length > 0 || shopPhraseHit || shopTokenHits.length > 0
-        : categoryMatchesShop;
+      const hasMatch = isMultiProductQuery
+        ? missingItemTerms.length === 0 && matchedProducts.length > 0
+        : queryPhrase
+          ? matchedProducts.length > 0 || shopPhraseHit || shopTokenHits.length > 0
+          : categoryMatchesShop;
 
       if (!hasMatch) continue;
 
       let shopScore = bestProductScore;
       const matchReasons: string[] = [];
 
-      if (matchedProducts.length > 0) {
+      if (isMultiProductQuery) {
+        shopScore += matchedItemTerms.length * 25;
+        matchReasons.push(
+          `All ${matchedItemTerms.length} requested items at same shop (${matchedItemTerms.join(' + ')})`,
+        );
+      } else if (matchedProducts.length > 0) {
         matchReasons.push(
           `${matchedProducts.length} matching in-catalog item${matchedProducts.length === 1 ? '' : 's'}`,
         );
       }
-      if (shopPhraseHit || shopTokenHits.length > 0) {
+      if (effectiveRadiusKm !== null) {
+        matchReasons.push(`Within ${effectiveRadiusKm} km (${distanceKm.toFixed(1)} km away)`);
+      }
+      if (!isMultiProductQuery && (shopPhraseHit || shopTokenHits.length > 0)) {
         shopScore += shopPhraseHit ? 35 : shopTokenHits.length * 14;
         matchReasons.push('Matches shop profile');
       }
@@ -264,6 +341,7 @@ export class AiService {
         relevanceScore: Math.round(shopScore),
         matchedProducts,
         matchReasons: matchReasons.length > 0 ? matchReasons : ['Matches search criteria'],
+        ...(isMultiProductQuery ? { matchedItemTerms, missingItemTerms } : {}),
       });
     }
 
@@ -279,6 +357,11 @@ export class AiService {
         (a.distanceKm ?? 0) - (b.distanceKm ?? 0),
     );
 
+    const noMultiMatchClarification =
+      isMultiProductQuery && shopMatches.length === 0
+        ? `No single shop${effectiveRadiusKm !== null ? ` within ${effectiveRadiusKm} km` : ''} currently stocks all requested items (${requestedItems.join(', ')}) together in stock. Try widening your radius or searching one item at a time.`
+        : null;
+
     return {
       query: rawQuery,
       source,
@@ -289,7 +372,11 @@ export class AiService {
         ...intent,
         category: effectiveCategory,
         cityId: effectiveCityId,
+        radiusKm: effectiveRadiusKm,
+        requestedItems,
         openOnly: effectiveOpenOnly,
+        needsClarification: Boolean(intent.needsClarification || noMultiMatchClarification),
+        clarificationPrompt: noMultiMatchClarification ?? intent.clarificationPrompt,
       },
       shops: shopMatches,
       products: productMatches.slice(0, 12),

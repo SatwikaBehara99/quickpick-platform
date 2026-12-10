@@ -126,4 +126,45 @@ describe('GeminiIntentService', () => {
       reason: 'timeout',
     });
   });
+
+  it('validates optional radiusKm and requestedItems fields in Gemini JSON output', () => {
+    const service = createService({});
+    const parsed = service.parseAndValidateResponse(
+      JSON.stringify({
+        productQuery: 'bread and eggs',
+        keywords: ['bread', 'eggs'],
+        requestedItems: ['bread', 'eggs'],
+        radiusKm: 5,
+        quantity: null,
+        unit: null,
+        category: null,
+        cityName: 'Bengaluru',
+        locationPreference: 'Bengaluru',
+        pickupPreference: null,
+        openOnly: false,
+        confidence: 0.9,
+        needsClarification: false,
+        clarificationPrompt: null,
+      }),
+      'I need bread and eggs within 5 km',
+      cities,
+    );
+
+    expect(parsed.radiusKm).toBe(5);
+    expect(parsed.requestedItems).toEqual(['bread', 'eggs']);
+
+    const clamped = service.parseAndValidateResponse(
+      JSON.stringify({
+        productQuery: 'bread',
+        keywords: ['bread'],
+        radiusKm: -4,
+        openOnly: false,
+        confidence: 0.9,
+        needsClarification: false,
+      }),
+      'bread',
+      cities,
+    );
+    expect(clamped.radiusKm).toBeNull();
+  });
 });

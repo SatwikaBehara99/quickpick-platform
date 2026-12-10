@@ -27,7 +27,7 @@ export default function MobileOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { colors } = useMobileTheme();
-  const { authToken, lastCreatedOrder, orders, refreshOrders } = useMobileApp();
+  const { authToken, lastCreatedOrder, orders, refreshOrders, cancelOrder } = useMobileApp();
 
   const [order, setOrder] = useState<OrderSummary | null>(() => {
     if (lastCreatedOrder?.id === id) return lastCreatedOrder;
@@ -35,6 +35,24 @@ export default function MobileOrderDetailScreen() {
   });
   const [loading, setLoading] = useState(!order);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  const handleConfirmCancel = async () => {
+    if (!order) return;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const updated = await cancelOrder(order.id);
+      setOrder(updated);
+      setConfirmingCancel(false);
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Unable to cancel order.');
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const loadOrder = useCallback(async () => {
     if (!id || !authToken) return;
@@ -95,29 +113,52 @@ export default function MobileOrderDetailScreen() {
               <Text style={[styles.confirmTitle, { color: colors.fg }]}>
                 {order.status === OrderStatus.PICKED_UP
                   ? 'Order Picked Up'
-                  : 'Express Pickup Reserved'}
+                  : order.status === OrderStatus.CANCELLED
+                    ? 'Order Cancelled'
+                    : order.status === OrderStatus.REJECTED
+                      ? 'Order Rejected by Shop'
+                      : 'Express Pickup Reserved'}
               </Text>
               <Text style={[styles.shopSubtitle, { color: colors.fgSecondary }]}>
                 {order.shopName ?? order.shopId} · {order.pickupWindowLabel}
               </Text>
 
-              <View
-                style={[
-                  styles.pickupCodeBox,
-                  { backgroundColor: colors.brandSoft, borderColor: `${colors.brand}45` },
-                ]}
-              >
-                <Text style={[styles.pickupCodeCaption, { color: colors.brandSoftFg }]}>
-                  6-DIGIT COUNTER VERIFICATION CODE
-                </Text>
-                <Text testID="mobile-pickup-code" style={[styles.pickupCodeValue, { color: colors.brand }]}>
-                  {order.pickupCode}
-                </Text>
-                <Text style={[styles.pickupHint, { color: colors.fgSecondary }]}>
-                  Show this code at counter pickup and settle {formatPriceMinor(order.totalMinor)} in
-                  store.
-                </Text>
-              </View>
+              {order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REJECTED ? (
+                <View
+                  testID="mobile-order-inactive-notice"
+                  style={[
+                    styles.pickupCodeBox,
+                    { backgroundColor: colors.dangerBg, borderColor: `${colors.dangerFg}40` },
+                  ]}
+                >
+                  <Text style={[styles.pickupCodeCaption, { color: colors.dangerFg }]}>
+                    {order.status === OrderStatus.CANCELLED ? 'ORDER CANCELLED' : 'ORDER REJECTED'}
+                  </Text>
+                  <Text style={[styles.pickupHint, { color: colors.fgSecondary }]}>
+                    {order.status === OrderStatus.CANCELLED
+                      ? 'This pre-order was cancelled and reserved store stock has been released.'
+                      : 'This pre-order was declined by the shop.'}
+                  </Text>
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.pickupCodeBox,
+                    { backgroundColor: colors.brandSoft, borderColor: `${colors.brand}45` },
+                  ]}
+                >
+                  <Text style={[styles.pickupCodeCaption, { color: colors.brandSoftFg }]}>
+                    6-DIGIT COUNTER VERIFICATION CODE
+                  </Text>
+                  <Text testID="mobile-pickup-code" style={[styles.pickupCodeValue, { color: colors.brand }]}>
+                    {order.pickupCode}
+                  </Text>
+                  <Text style={[styles.pickupHint, { color: colors.fgSecondary }]}>
+                    Show this code at counter pickup and settle {formatPriceMinor(order.totalMinor)} in
+                    store.
+                  </Text>
+                </View>
+              )}
 
               <MobileButton
                 testID="mobile-refresh-order-btn"
@@ -126,6 +167,53 @@ export default function MobileOrderDetailScreen() {
                 variant="outline"
                 onPress={() => void loadOrder()}
               />
+
+              {(order.status === OrderStatus.PENDING || order.status === OrderStatus.CONFIRMED) && (
+                <View style={{ gap: 8 }}>
+                  {cancelError ? <MobileErrorBanner message={cancelError} /> : null}
+                  {confirmingCancel ? (
+                    <View
+                      testID="mobile-cancel-confirm-box"
+                      style={[
+                        styles.pickupCodeBox,
+                        { backgroundColor: colors.dangerBg, borderColor: `${colors.dangerFg}40` },
+                      ]}
+                    >
+                      <Text style={[styles.pickupHint, { color: colors.fg, fontWeight: '700' }]}>
+                        Cancel this pre-order and release reserved store stock?
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 10, width: '100%' }}>
+                        <MobileButton
+                          testID="mobile-confirm-cancel-btn"
+                          label={cancelling ? 'Cancelling...' : 'Confirm Cancel'}
+                          variant="danger"
+                          loading={cancelling}
+                          onPress={() => void handleConfirmCancel()}
+                          style={{ flex: 1 }}
+                        />
+                        <MobileButton
+                          testID="mobile-keep-order-btn"
+                          label="Keep Order"
+                          variant="outline"
+                          disabled={cancelling}
+                          onPress={() => {
+                            setConfirmingCancel(false);
+                            setCancelError(null);
+                          }}
+                          style={{ flex: 1 }}
+                        />
+                      </View>
+                    </View>
+                  ) : (
+                    <MobileButton
+                      testID="mobile-cancel-order-btn"
+                      label="Cancel Pre-Order"
+                      variant="danger"
+                      onPress={() => setConfirmingCancel(true)}
+                    />
+                  )}
+                </View>
+              )}
             </MobileCard>
 
             {/* Lifecycle Status Tracker */}

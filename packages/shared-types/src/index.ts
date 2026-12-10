@@ -266,12 +266,14 @@ export interface SmartSearchIntent {
   rawQuery: string;
   productQuery: string;
   keywords: string[];
+  requestedItems?: string[];
   quantity: number | null;
   unit: string | null;
   category: string | null;
   cityId: string | null;
   cityName: string | null;
   locationPreference: string | null;
+  radiusKm?: number | null;
   pickupPreference: string | null;
   pickupSlotId: string | null;
   openOnly: boolean;
@@ -285,6 +287,8 @@ export interface SmartSearchShopMatch {
   relevanceScore: number;
   matchedProducts: ProductSummary[];
   matchReasons: string[];
+  matchedItemTerms?: string[];
+  missingItemTerms?: string[];
 }
 
 export interface SmartSearchProductMatch {

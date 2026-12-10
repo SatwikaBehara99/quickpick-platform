@@ -746,5 +746,146 @@ describe('Quick Pick API Integration (e2e)', () => {
       .expect(200);
     expect(ambiguousRes.body.intent.needsClarification).toBe(true);
     expect(ambiguousRes.body.shops).toEqual([]);
+
+    // 6. Configurable nearby radius excludes Hearth & Crumb (~5.07 km from Bengaluru center) at 3 km, includes at 10 km
+    const r3Res = await request(app.getHttpServer())
+      .post('/api/ai/smart-search')
+      .send({
+        query: 'Find sourdough within 3 km',
+        cityId: 'bengaluru',
+        lat: 12.9716,
+        lng: 77.5946,
+      })
+      .expect(200);
+    expect(r3Res.body.intent.radiusKm).toBe(3);
+    expect(
+      r3Res.body.shops.some((s: { shop: { id: string } }) => s.shop.id === 'shop-hearth-crumb'),
+    ).toBe(false);
+
+    const r10Res = await request(app.getHttpServer())
+      .post('/api/ai/smart-search')
+      .send({
+        query: 'Find sourdough within 10 km',
+        cityId: 'bengaluru',
+        lat: 12.9716,
+        lng: 77.5946,
+      })
+      .expect(200);
+    expect(r10Res.body.intent.radiusKm).toBe(10);
+    expect(
+      r10Res.body.shops.some((s: { shop: { id: string } }) => s.shop.id === 'shop-hearth-crumb'),
+    ).toBe(true);
+
+    // 7. Same-shop multi-product query succeeds when one shop carries both, never returns partial matches when absent
+    const sameShopFound = await request(app.getHttpServer())
+      .post('/api/ai/smart-search')
+      .send({
+        query: 'I need sourdough and babka from the same shop',
+        cityId: 'bengaluru',
+      })
+      .expect(200);
+    expect(sameShopFound.body.intent.requestedItems).toEqual(['sourdough', 'babka']);
+    expect(sameShopFound.body.shops.length).toBeGreaterThanOrEqual(1);
+    expect(sameShopFound.body.shops[0].shop.id).toBe('shop-hearth-crumb');
+
+    const sameShopMissed = await request(app.getHttpServer())
+      .post('/api/ai/smart-search')
+      .send({
+        query: 'I need sourdough and paracetamol from the same shop',
+        cityId: 'bengaluru',
+      })
+      .expect(200);
+    expect(sameShopMissed.body.shops).toEqual([]);
+    expect(sameShopMissed.body.intent.needsClarification).toBe(true);
+  });
+
+  it('supports customer order cancellation with stock restoration and merchant shop profile editing', async () => {
+    const custLogin = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({ email: 'customer@quickpick.local', password: 'QuickPick@2026' })
+      .expect(200);
+    const custToken = custLogin.body.accessToken as string;
+
+    const merchLogin = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({ email: 'baker@quickpick.local', password: 'QuickPick@2026' })
+      .expect(200);
+    const merchToken = merchLogin.body.accessToken as string;
+
+    const otherMerchLogin = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({ email: 'roaster@quickpick.local', password: 'QuickPick@2026' })
+      .expect(200);
+    const otherMerchToken = otherMerchLogin.body.accessToken as string;
+
+    // Measure stock before placing order
+    const beforeProd = await request(app.getHttpServer()).get('/api/products/prod-hc-1').expect(200);
+    const initialStock = beforeProd.body.stockCount as number;
+
+    const orderRes = await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${custToken}`)
+      .send({
+        shopId: 'shop-hearth-crumb',
+        items: [{ productId: 'prod-hc-1', quantity: 1 }],
+        pickupWindowLabel: 'In 20 mins',
+        pickupOffsetMinutes: 20,
+      })
+      .expect(201);
+    const cancelOrderId = orderRes.body.id as string;
+
+    try {
+      // Non-owner merchant cannot cancel customer order
+      await request(app.getHttpServer())
+        .patch(`/api/orders/${cancelOrderId}/cancel`)
+        .set('Authorization', `Bearer ${merchToken}`)
+        .expect(403);
+
+      // Customer owner cancels PENDING order -> restores stock
+      const cancelRes = await request(app.getHttpServer())
+        .patch(`/api/orders/${cancelOrderId}/cancel`)
+        .set('Authorization', `Bearer ${custToken}`)
+        .expect(200);
+      expect(cancelRes.body.status).toBe(OrderStatus.CANCELLED);
+
+      const afterCancelProd = await request(app.getHttpServer())
+        .get('/api/products/prod-hc-1')
+        .expect(200);
+      expect(afterCancelProd.body.stockCount).toBe(initialStock);
+
+      // Duplicate cancellation rejected
+      await request(app.getHttpServer())
+        .patch(`/api/orders/${cancelOrderId}/cancel`)
+        .set('Authorization', `Bearer ${custToken}`)
+        .expect(400);
+    } finally {
+      await prisma.orderItem.deleteMany({ where: { orderId: cancelOrderId } });
+      await prisma.order.deleteMany({ where: { id: cancelOrderId } });
+    }
+
+    // Merchant shop profile edit: non-owner denied, owner succeeds and restores original tagline
+    const origShop = await request(app.getHttpServer())
+      .get('/api/shops/shop-hearth-crumb')
+      .expect(200);
+    const origTagline = origShop.body.tagline as string;
+
+    await request(app.getHttpServer())
+      .patch('/api/shops/shop-hearth-crumb')
+      .set('Authorization', `Bearer ${otherMerchToken}`)
+      .send({ tagline: 'Unauthorized edit' })
+      .expect(403);
+
+    const updatedShop = await request(app.getHttpServer())
+      .patch('/api/shops/shop-hearth-crumb')
+      .set('Authorization', `Bearer ${merchToken}`)
+      .send({ tagline: 'Slow-fermented organic loaves & pastries' })
+      .expect(200);
+    expect(updatedShop.body.tagline).toBe('Slow-fermented organic loaves & pastries');
+
+    await request(app.getHttpServer())
+      .patch('/api/shops/shop-hearth-crumb')
+      .set('Authorization', `Bearer ${merchToken}`)
+      .send({ tagline: origTagline })
+      .expect(200);
   });
 });
