@@ -10,15 +10,15 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-brand text-white hover:bg-brand-hover shadow-sm focus-visible:ring-brand/40',
+    'border border-transparent bg-brand text-white hover:bg-brand-hover active:scale-[0.99] shadow-sm focus-visible:ring-brand/40',
   secondary:
-    'bg-fg text-canvas hover:opacity-90 shadow-sm focus-visible:ring-fg/30',
+    'border border-border-strong bg-surface-muted text-fg hover:bg-surface active:scale-[0.99] shadow-sm focus-visible:ring-brand/30',
   outline:
-    'border border-border bg-surface text-fg-secondary hover:border-border-strong hover:bg-surface-muted hover:text-fg focus-visible:ring-brand/30',
+    'border border-border-strong bg-surface text-fg hover:bg-surface-muted active:scale-[0.99] shadow-sm focus-visible:ring-brand/30',
   ghost:
-    'text-fg-secondary hover:bg-surface-muted hover:text-fg focus-visible:ring-brand/30',
+    'border border-transparent text-fg-secondary hover:border-border hover:bg-surface-muted hover:text-fg focus-visible:ring-brand/30',
   danger:
-    'bg-rose-600 text-white hover:bg-rose-700 shadow-sm focus-visible:ring-rose-500/40',
+    'border border-transparent bg-rose-600 text-white hover:bg-rose-700 active:scale-[0.99] shadow-sm focus-visible:ring-rose-500/40',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

@@ -2,29 +2,44 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
+  ActivityLogRecord,
   AdminAnalyticsData,
   AdminOrderRecord,
   AdminOverviewMetrics,
+  AdminPaymentRecord,
   AdminProductRecord,
   AdminShopDetail,
   AdminShopRecord,
   AdminUserDetail,
   AdminUserRecord,
+  OrderItemApprovalStatus,
+  OrderItemKind,
   OrderStatus,
   PaginatedResponse,
+  PaymentMethod,
+  PaymentStatus,
   ProductModerationStatus,
+  ScheduleMode,
+  ScheduleNegotiationStatus,
   ShopStatus,
+  SupportTicketRecord,
+  SupportTicketStatus,
   UserRole,
 } from '@quickpick/shared-types';
 import { PrismaService } from '../../database/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   AdminOrdersQueryDto,
   AdminPaginationQueryDto,
+  AdminPaymentsQueryDto,
   AdminProductsQueryDto,
   AdminShopsQueryDto,
+  AdminSupportTicketsQueryDto,
   AdminUsersQueryDto,
+  UpdateSupportTicketDto,
 } from './dto/admin-query.dto';
 import { ModerateProductDto } from './dto/moderate-product.dto';
 import { UpdateShopStatusDto } from './dto/update-shop-status.dto';
@@ -33,7 +48,10 @@ import { UpdateUserStatusDto } from './dto/update-user-status.dto';
 /** Admin service backed by live PostgreSQL aggregations and role-protected governance actions. */
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly notifications?: NotificationsService,
+  ) { }
 
   /** Computes platform-wide metrics directly from PostgreSQL records. */
   async getOverview(): Promise<AdminOverviewMetrics> {
@@ -240,6 +258,7 @@ export class AdminService {
   async updateShopStatus(
     shopId: string,
     dto: UpdateShopStatusDto,
+    adminUserId?: string,
   ): Promise<AdminShopRecord> {
     const existing = await this.prisma.shop.findUnique({ where: { id: shopId } });
     if (!existing) {
@@ -254,6 +273,25 @@ export class AdminService {
         city: { select: { name: true } },
         _count: { select: { products: true, orders: true } },
       },
+    });
+
+    await this.notifications?.createNotification({
+      userId: updated.ownerId,
+      type: 'SHOP_STATUS_CHANGED',
+      title: `Shop Status Updated: ${dto.status.replace(/_/g, ' ')}`,
+      message:
+        dto.status === ShopStatus.APPROVED
+          ? `Your shop "${updated.name}" is approved and ready to open for customer pre-orders.`
+          : `Your shop "${updated.name}" status was set to ${dto.status.replace(/_/g, ' ')}.`,
+    });
+
+    await this.notifications?.recordActivity({
+      actorId: adminUserId ?? null,
+      actorRole: UserRole.ADMIN,
+      action: 'SHOP_STATUS_CHANGED',
+      targetType: 'SHOP',
+      targetId: shopId,
+      summary: `Shop "${updated.name}" status changed to ${dto.status}`,
     });
 
     return this.mapAdminShop(updated);
@@ -380,6 +418,15 @@ export class AdminService {
       },
     });
 
+    await this.notifications?.recordActivity({
+      actorId: adminUserId,
+      actorRole: UserRole.ADMIN,
+      action: 'USER_STATUS_CHANGED',
+      targetType: 'USER',
+      targetId: targetUserId,
+      summary: `User ${updated.email} (${updated.role}) set to ${dto.isActive ? 'ACTIVE' : 'SUSPENDED'}`,
+    });
+
     return {
       id: updated.id,
       email: updated.email,
@@ -468,10 +515,42 @@ export class AdminService {
       pickupWindowLabel: o.pickupWindowLabel,
       pickupWindowStart: o.pickupWindowStart.toISOString(),
       pickupWindowEnd: o.pickupWindowEnd.toISOString(),
+      scheduleMode: (o.scheduleMode as ScheduleMode | undefined) ?? ScheduleMode.READY_BY,
+      requestedTime: o.requestedTime ? o.requestedTime.toISOString() : null,
+      confirmedTime: o.confirmedTime ? o.confirmedTime.toISOString() : null,
+      proposedTime: o.proposedTime ? o.proposedTime.toISOString() : null,
+      proposedWindowLabel: o.proposedWindowLabel ?? null,
+      scheduleStatus:
+        (o.scheduleStatus as ScheduleNegotiationStatus | undefined) ??
+        ScheduleNegotiationStatus.NONE,
+      requiresCustomerConfirmation: o.requiresCustomerConfirmation ?? false,
+      paymentMethod:
+        (o.paymentMethod as PaymentMethod | undefined) ??
+        PaymentMethod.CASH_AT_SHOP,
+      paymentStatus:
+        (o.paymentStatus as PaymentStatus | undefined) ??
+        PaymentStatus.PAY_AT_SHOP,
+      paymentReference: o.paymentReference ?? null,
+      paymentSimulatedNotice: o.paymentSimulatedNotice ?? null,
       totalMinor: o.totalMinor,
       notes: o.notes,
+      rejectionReason: (o as { rejectionReason?: string | null }).rejectionReason ?? null,
       createdAt: o.createdAt.toISOString(),
-      items: o.items,
+      items: o.items.map((item) => ({
+        id: item.id,
+        orderId: item.orderId,
+        productId: item.productId,
+        productNameSnapshot: item.productNameSnapshot,
+        unitPriceMinor: item.unitPriceMinor,
+        quantity: item.quantity,
+        itemKind: (item.itemKind as OrderItemKind | undefined) ?? OrderItemKind.CATALOG,
+        customText: item.customText ?? null,
+        requestedQuantityText: item.requestedQuantityText ?? null,
+        approvalStatus:
+          (item.approvalStatus as OrderItemApprovalStatus | undefined) ??
+          OrderItemApprovalStatus.CONFIRMED,
+        merchantNote: item.merchantNote ?? null,
+      })),
     }));
 
     return this.buildPaginatedResult(items, total, page, pageSize);
@@ -525,6 +604,7 @@ export class AdminService {
   async moderateProduct(
     productId: string,
     dto: ModerateProductDto,
+    adminUserId?: string,
   ): Promise<AdminProductRecord> {
     if (dto.moderationStatus === undefined && dto.isAvailable === undefined) {
       throw new BadRequestException(
@@ -552,6 +632,15 @@ export class AdminService {
           },
         },
       },
+    });
+
+    await this.notifications?.recordActivity({
+      actorId: adminUserId ?? null,
+      actorRole: UserRole.ADMIN,
+      action: 'PRODUCT_MODERATED',
+      targetType: 'PRODUCT',
+      targetId: productId,
+      summary: `Product "${updated.name}" updated (moderation=${updated.moderationStatus}, available=${updated.isAvailable})`,
     });
 
     return this.mapAdminProduct(updated);
@@ -676,6 +765,7 @@ export class AdminService {
     >();
 
     for (const item of orderItems) {
+      if (!item.productId) continue;
       const existing = topProductMap.get(item.productId) ?? {
         productId: item.productId,
         productName: item.productNameSnapshot,
@@ -720,7 +810,209 @@ export class AdminService {
       shopPerformance,
       topProducts,
       totalsNote:
-        'Quick Pick uses Pay-at-Pickup settlement at local shops. Gross order totals reflect customer pre-orders excluding cancelled/rejected orders; Picked-Up totals reflect completed store handoffs (not online card/UPI settlements).',
+        'Quick Pick uses Pay-at-Pickup (Cash at Shop) and DEMO / SIMULATED UPI payments (portfolio simulation only; no real money transfers). Gross order totals exclude cancelled/rejected orders.',
+    };
+  }
+
+  /** Lists payment records across orders with clear DEMO / SIMULATED badges for UPI demo entries. */
+  async listPayments(
+    query: AdminPaymentsQueryDto,
+  ): Promise<PaginatedResponse<AdminPaymentRecord>> {
+    const { page, pageSize, skip } = this.normalizePagination(query);
+    const where: Record<string, unknown> = {};
+    if (query.paymentMethod) where.paymentMethod = query.paymentMethod;
+    if (query.paymentStatus) where.paymentStatus = query.paymentStatus;
+    const search = query.search?.trim();
+    if (search) {
+      where.OR = [
+        { orderNumber: { contains: search, mode: 'insensitive' } },
+        { paymentReference: { contains: search, mode: 'insensitive' } },
+        { customer: { fullName: { contains: search, mode: 'insensitive' } } },
+        { shop: { name: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [total, orders] = await Promise.all([
+      this.prisma.order.count({ where }),
+      this.prisma.order.findMany({
+        where,
+        include: {
+          customer: { select: { fullName: true, email: true } },
+          shop: { select: { name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: pageSize,
+      }),
+    ]);
+
+    const items: AdminPaymentRecord[] = orders.map((o) => {
+      const method = (o.paymentMethod as PaymentMethod) ?? PaymentMethod.CASH_AT_SHOP;
+      const isSimulated = method === PaymentMethod.UPI_DEMO;
+      return {
+        orderId: o.id,
+        orderNumber: o.orderNumber,
+        customerName: o.customer.fullName,
+        customerEmail: o.customer.email,
+        shopId: o.shopId,
+        shopName: o.shop.name,
+        paymentMethod: method,
+        paymentStatus: (o.paymentStatus as PaymentStatus) ?? PaymentStatus.PAY_AT_SHOP,
+        paymentReference: o.paymentReference,
+        totalMinor: o.totalMinor,
+        isSimulated,
+        simulatedLabel: isSimulated
+          ? 'DEMO / SIMULATED UPI (No real payment)'
+          : 'CASH AT SHOP',
+        orderStatus: o.status as OrderStatus,
+        createdAt: o.createdAt.toISOString(),
+      };
+    });
+
+    return this.buildPaginatedResult(items, total, page, pageSize);
+  }
+
+  /** Lists recent audit/activity logs for admin governance, merchant actions, and demo payments. */
+  async listActivityLogs(
+    query: AdminPaginationQueryDto,
+  ): Promise<PaginatedResponse<ActivityLogRecord>> {
+    const { page, pageSize, skip } = this.normalizePagination(query);
+    const where: Record<string, unknown> = {};
+    const search = query.search?.trim();
+    if (search) {
+      where.OR = [
+        { action: { contains: search, mode: 'insensitive' } },
+        { summary: { contains: search, mode: 'insensitive' } },
+        { targetId: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+
+    const [total, logs] = await Promise.all([
+      this.prisma.activityLog.count({ where }),
+      this.prisma.activityLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: pageSize,
+      }),
+    ]);
+
+    const items: ActivityLogRecord[] = logs.map((l) => ({
+      id: l.id,
+      actorId: l.actorId,
+      actorEmail: l.actorEmail,
+      actorRole: (l.actorRole as UserRole | null) ?? null,
+      action: l.action,
+      targetType: l.targetType,
+      targetId: l.targetId,
+      summary: l.summary,
+      createdAt: l.createdAt.toISOString(),
+    }));
+
+    return this.buildPaginatedResult(items, total, page, pageSize);
+  }
+
+  /** Lists customer/merchant support tickets and order complaints for admin resolution. */
+  async listSupportTickets(
+    query: AdminSupportTicketsQueryDto,
+  ): Promise<PaginatedResponse<SupportTicketRecord>> {
+    const { page, pageSize, skip } = this.normalizePagination(query);
+    const where: Record<string, unknown> = {};
+    if (query.status) where.status = query.status;
+    const search = query.search?.trim();
+    if (search) {
+      where.OR = [
+        { subject: { contains: search, mode: 'insensitive' } },
+        { message: { contains: search, mode: 'insensitive' } },
+        { user: { email: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [total, rows] = await Promise.all([
+      this.prisma.supportTicket.count({ where }),
+      this.prisma.supportTicket.findMany({
+        where,
+        include: {
+          user: { select: { fullName: true, email: true } },
+          order: { select: { orderNumber: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: pageSize,
+      }),
+    ]);
+
+    const items: SupportTicketRecord[] = rows.map((row) => ({
+      id: row.id,
+      userId: row.userId,
+      userName: row.user.fullName,
+      userEmail: row.user.email,
+      orderId: row.orderId,
+      orderNumber: row.order?.orderNumber ?? null,
+      subject: row.subject,
+      message: row.message,
+      status: row.status as SupportTicketStatus,
+      adminNotes: row.adminNotes,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+
+    return this.buildPaginatedResult(items, total, page, pageSize);
+  }
+
+  async updateSupportTicket(
+    ticketId: string,
+    adminUserId: string,
+    dto: UpdateSupportTicketDto,
+  ): Promise<SupportTicketRecord> {
+    const existing = await this.prisma.supportTicket.findUnique({
+      where: { id: ticketId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Support ticket not found.');
+    }
+
+    const updated = await this.prisma.supportTicket.update({
+      where: { id: ticketId },
+      data: {
+        status: dto.status,
+        adminNotes: dto.adminNotes?.trim(),
+      },
+      include: {
+        user: { select: { fullName: true, email: true } },
+        order: { select: { orderNumber: true } },
+      },
+    });
+
+    await this.notifications?.createNotification({
+      userId: updated.userId,
+      type: 'SUPPORT_TICKET_UPDATED',
+      title: `Support Ticket Update: ${updated.subject}`,
+      message: `Ticket status changed to ${updated.status}${updated.adminNotes ? ` — ${updated.adminNotes}` : ''}.`,
+      orderId: updated.orderId,
+    });
+    await this.notifications?.recordActivity({
+      actorId: adminUserId,
+      actorRole: UserRole.ADMIN,
+      action: 'SUPPORT_TICKET_UPDATED',
+      targetType: 'SUPPORT_TICKET',
+      targetId: ticketId,
+      summary: `Support ticket "${updated.subject}" marked ${updated.status}`,
+    });
+
+    return {
+      id: updated.id,
+      userId: updated.userId,
+      userName: updated.user.fullName,
+      userEmail: updated.user.email,
+      orderId: updated.orderId,
+      orderNumber: updated.order?.orderNumber ?? null,
+      subject: updated.subject,
+      message: updated.message,
+      status: updated.status as SupportTicketStatus,
+      adminNotes: updated.adminNotes,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
     };
   }
 

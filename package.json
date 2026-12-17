@@ -9,7 +9,9 @@
   ],
   "scripts": {
     "dev:api": "npm --workspace=apps/api run start:dev",
-    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:web": "node scripts/dev-portal.mjs dev customer 3000",
+    "dev:merchant": "node scripts/dev-portal.mjs dev merchant 3001",
+    "dev:admin": "node scripts/dev-portal.mjs dev admin 3002",
     "dev:mobile": "npm --workspace=apps/mobile run start",
     "build:packages": "npm --workspace=packages/shared-types run build && npm --workspace=packages/validation run build",
     "build:api": "npm --workspace=apps/api run build",

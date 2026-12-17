@@ -1,7 +1,6 @@
 'use client';
 
 import { UserRole } from '@quickpick/shared-types';
-import Link from 'next/link';
 import React, { useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { Badge } from '@/components/ui/Badge';
@@ -10,6 +9,7 @@ import { Card } from '@/components/ui/Card';
 import { ShieldIcon } from '@/components/ui/Icons';
 import { Input } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { PORTAL_URLS } from '@/lib/portal';
 
 /** Guards `/admin` UI routes so only authenticated administrator accounts can view admin tools. */
 export function AdminAuthGate({ children }: { children: React.ReactNode }) {
@@ -58,9 +58,9 @@ export function AdminAuthGate({ children }: { children: React.ReactNode }) {
           <Button variant="primary" onClick={signOut} data-testid="admin-switch-account">
             Sign Out & Switch Account
           </Button>
-          <Link href="/customer">
-            <Button variant="outline">Back to Customer Store</Button>
-          </Link>
+          <a href={PORTAL_URLS.customer}>
+            <Button variant="outline">Open Customer Storefront</Button>
+          </a>
         </div>
       </Card>
     );
@@ -144,10 +144,7 @@ export function AdminAuthGate({ children }: { children: React.ReactNode }) {
           </form>
 
           <div className="mt-5 border-t border-border pt-4 text-center text-xs text-fg-muted">
-            Looking for storefront discovery?{' '}
-            <Link href="/customer" className="font-semibold text-brand hover:underline">
-              Explore Customer Storefront →
-            </Link>
+            Restricted to authorized Quick Pick platform administrators.
           </div>
         </Card>
       </div>

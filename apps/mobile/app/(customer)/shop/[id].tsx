@@ -40,10 +40,12 @@ export default function MobileShopDetailScreen() {
     confirmSwitchShop,
     dismissShopConflict,
     addToCart,
+    addCustomItemToCart,
     updateItemQuantity,
   } = useMobileApp();
 
   const [shop, setShop] = useState<ShopSummary | null>(null);
+  const [customReqText, setCustomReqText] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [productQuery, setProductQuery] = useState('');
@@ -348,6 +350,40 @@ export default function MobileShopDetailScreen() {
               })
             )}
           </View>
+
+          {/* Unmatched Free-Text Custom Request */}
+          <MobileCard style={{ gap: 8 }}>
+            <Text style={[styles.catalogHeading, { color: colors.fg }]}>
+              Need something not in the catalog?
+            </Text>
+            <Text style={{ color: colors.fgMuted, fontSize: 12 }}>
+              Add a free-text item request. The merchant will confirm availability & price quote.
+            </Text>
+            <TextInput
+              testID="mobile-shop-custom-input"
+              value={customReqText}
+              onChangeText={setCustomReqText}
+              placeholder="e.g. 1 Open Notebook Packet"
+              placeholderTextColor={colors.fgMuted}
+              style={[
+                styles.filterInput,
+                {
+                  color: colors.fg,
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.borderStrong,
+                },
+              ]}
+            />
+            <MobileButton
+              testID="mobile-shop-custom-btn"
+              label="+ Add Custom Request to Cart"
+              disabled={!customReqText.trim() || !shop.isOpen}
+              onPress={() => {
+                addCustomItemToCart(shop, customReqText.trim(), 1);
+                setCustomReqText('');
+              }}
+            />
+          </MobileCard>
         </ScrollView>
       )}
 

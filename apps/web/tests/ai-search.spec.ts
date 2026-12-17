@@ -52,7 +52,17 @@ test.describe('Quick Pick Gemini AI Smart Search QA', () => {
     await expect(
       page.getByRole('heading', { name: 'What are you looking for today?' }),
     ).toBeVisible();
+    await expect(page.getByTestId('city-select')).toHaveValue('vizianagaram');
+    await expect(page.getByText('Merchant Portal')).toHaveCount(0);
+    await expect(page.getByText('Admin Console')).toHaveCount(0);
 
+    // Search listed Vizianagaram bakery before switching to Bengaluru inventory assertions
+    await page.getByTestId('natural-search-input').fill('Find a bakery in Vizianagaram');
+    await page.getByTestId('natural-search-submit').click();
+    await page.waitForURL('**/customer?q=*');
+    await expect(page.getByTestId('shop-card-shop-vzm-paidithalli-bakery')).toBeVisible();
+
+    await page.getByTestId('city-select').selectOption('bengaluru');
     await page.getByTestId('natural-search-input').fill('I want 2 sourdough loaves');
     await page.getByTestId('natural-search-submit').click();
 
@@ -80,9 +90,9 @@ test.describe('Quick Pick Gemini AI Smart Search QA', () => {
     });
 
     // 2. Unlisted city clarification without fabricated results
-    await page.getByTestId('natural-search-input').fill('Find a bakery in Vizianagaram');
+    await page.getByTestId('natural-search-input').fill('Find a bakery in Kochi');
     await page.getByTestId('natural-search-submit').click();
-    await expect(page.getByTestId('ai-clarification-box')).toContainText('Vizianagaram');
+    await expect(page.getByTestId('ai-clarification-box')).toContainText('Kochi');
     await expect(page.getByText('No matching nearby shops')).toBeVisible();
     await setTheme(page, 'light');
     await page.screenshot({

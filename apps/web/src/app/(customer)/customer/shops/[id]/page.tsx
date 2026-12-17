@@ -13,7 +13,7 @@ import {
   ClockIcon,
   MapPinIcon,
   SearchIcon,
-  ShoppingBagIcon,
+  ShoppingCartIcon,
   StarIcon,
 } from '@/components/ui/Icons';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -23,8 +23,16 @@ import { fetchShopById, fetchShopProducts } from '@/lib/api';
 
 export default function ShopDetailPage() {
   const params = useParams<{ id: string }>();
-  const { activeCoordinates, cartItems, cartCount, cartSubtotalMinor, openCart } =
-    useCustomerStore();
+  const {
+    activeCoordinates,
+    cartItems,
+    addCustomItemToCart,
+    cartCount,
+    cartSubtotalMinor,
+    openCart,
+  } = useCustomerStore();
+  const [customRequestText, setCustomRequestText] = useState('');
+  const [customRequestQty, setCustomRequestQty] = useState(1);
 
   const [shop, setShop] = useState<ShopSummary | null>(null);
   const [products, setProducts] = useState<ProductSummary[]>([]);
@@ -100,6 +108,17 @@ export default function ShopDetailPage() {
     const base = shop?.products ?? products;
     return ['All', ...Array.from(new Set(base.map((p) => p.category)))];
   }, [products, shop?.products]);
+
+  const groupedProducts = useMemo(() => {
+    const map = new Map<string, ProductSummary[]>();
+    for (const product of products) {
+      const cat = product.category || 'General';
+      const list = map.get(cat) ?? [];
+      list.push(product);
+      map.set(cat, list);
+    }
+    return Array.from(map.entries());
+  }, [products]);
 
   if (loadingShop) {
     return (
@@ -255,6 +274,24 @@ export default function ShopDetailPage() {
             </Button>
           }
         />
+      ) : selectedProductCategory === 'All' && groupedProducts.length > 1 ? (
+        <div className="space-y-8" data-testid="shop-grouped-catalog">
+          {groupedProducts.map(([categoryName, categoryItems]) => (
+            <section key={categoryName} className="space-y-3">
+              <div className="flex items-center justify-between border-b border-border pb-2">
+                <h2 className="text-base font-extrabold tracking-tight text-fg">
+                  {categoryName}
+                </h2>
+                <Badge variant="neutral">{categoryItems.length} items</Badge>
+              </div>
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {categoryItems.map((product) => (
+                  <ProductCard key={product.id} product={product} shop={shop} />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
       ) : (
         <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {products.map((product) => (
@@ -263,12 +300,55 @@ export default function ShopDetailPage() {
         </section>
       )}
 
+      <Card className="space-y-3 border-dashed border-brand/40 p-5">
+        <div>
+          <h2 className="text-sm font-bold text-fg">
+            Need something not listed in {shop.name}&apos;s catalog?
+          </h2>
+          <p className="text-xs text-fg-muted">
+            Add a free-text item request. Catalog totals only cover listed products; {shop.name} can accept the order or reject it with a reason if unavailable.
+          </p>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!customRequestText.trim()) return;
+            addCustomItemToCart(shop, customRequestText.trim(), customRequestQty);
+            setCustomRequestText('');
+            setCustomRequestQty(1);
+            openCart();
+          }}
+          className="flex flex-col gap-2 sm:flex-row sm:items-center"
+        >
+          <input
+            type="text"
+            data-testid="shop-custom-item-input"
+            value={customRequestText}
+            onChange={(e) => setCustomRequestText(e.target.value)}
+            placeholder="e.g. 1 Open Notebook Packet or Fresh Homemade Ghee 500g"
+            className="flex-1 rounded-xl border border-border bg-surface-muted px-3.5 py-2 text-sm text-fg outline-none focus:border-brand focus:bg-surface"
+          />
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={customRequestQty}
+            onChange={(e) => setCustomRequestQty(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
+            aria-label="Custom item quantity"
+            className="w-20 rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm text-fg outline-none focus:border-brand"
+          />
+          <Button type="submit" size="sm" data-testid="shop-custom-item-btn" disabled={!customRequestText.trim() || !shop.isOpen}>
+            + Add Custom Request
+          </Button>
+        </form>
+      </Card>
+
       {currentShopCartCount > 0 && (
         <div className="fixed bottom-4 left-4 right-4 z-20 mx-auto max-w-3xl">
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-brand/40 bg-elevated px-5 py-3.5 text-fg shadow-elevated">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-white">
-                <ShoppingBagIcon className="h-4 w-4" />
+                <ShoppingCartIcon className="h-4 w-4" />
               </span>
               <div>
                 <div className="text-sm font-bold">

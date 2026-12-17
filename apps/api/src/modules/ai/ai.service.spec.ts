@@ -331,4 +331,96 @@ describe('AiService', () => {
     expect(missRes.intent.needsClarification).toBe(true);
     expect(missRes.intent.clarificationPrompt).toContain('all requested items');
   });
+
+  it('returns only shops whose real catalog sells requested items like "2 water bottles" and never matches unrelated Tiffin or waterproof items', async () => {
+    mockGemini.extractIntent.mockRejectedValue(
+      new GeminiUnavailableError('missing_api_key', 'Missing key'),
+    );
+
+    const tiffinShop = {
+      ...seededShops[0],
+      id: 'shop-tiffin',
+      name: 'Sri Kanaka Mahalakshmi Tiffins',
+      category: 'Food & Tiffins',
+      tagline: 'Hot morning tiffins and bottle chutney',
+      products: [
+        {
+          id: 'prod-idli',
+          shopId: 'shop-tiffin',
+          name: 'Soft Steamed Idli (4 pcs)',
+          category: 'Tiffins',
+          description: 'Served hot',
+          priceMinor: 4000,
+          currency: 'INR',
+          stockCount: 30,
+          isAvailable: true,
+          moderationStatus: ProductModerationStatus.APPROVED,
+          unitLabel: '4 pcs',
+          badge: null,
+          imageUrl: null,
+        },
+      ],
+    };
+    const pharmacyWithBandages = {
+      ...seededShops[0],
+      id: 'shop-bandages',
+      name: 'Care Pharmacy',
+      category: 'Pharmacy',
+      tagline: 'First aid supplies',
+      products: [
+        {
+          id: 'prod-bandage',
+          shopId: 'shop-bandages',
+          name: 'Waterproof Adhesive Bandage Strips',
+          category: 'First Aid',
+          description: 'Flexible bandage strips',
+          priceMinor: 4500,
+          currency: 'INR',
+          stockCount: 20,
+          isAvailable: true,
+          moderationStatus: ProductModerationStatus.APPROVED,
+          unitLabel: 'Box of 20',
+          badge: null,
+          imageUrl: null,
+        },
+      ],
+    };
+    const groceryWithWater = {
+      ...seededShops[0],
+      id: 'shop-grocery-water',
+      name: 'Vijaya Super Market',
+      category: 'Grocery',
+      tagline: 'Daily essentials',
+      products: [
+        {
+          id: 'prod-water-1l',
+          shopId: 'shop-grocery-water',
+          name: 'Packaged Drinking Water Bottle (1 L)',
+          category: 'Beverages',
+          description: 'Sealed drinking water bottle',
+          priceMinor: 2000,
+          currency: 'INR',
+          stockCount: 50,
+          isAvailable: true,
+          moderationStatus: ProductModerationStatus.APPROVED,
+          unitLabel: '1 L bottle',
+          badge: null,
+          imageUrl: null,
+        },
+      ],
+    };
+    mockPrisma.shop.findMany.mockResolvedValueOnce([
+      tiffinShop,
+      pharmacyWithBandages,
+      groceryWithWater,
+    ]);
+
+    const res = await aiService.smartSearch({
+      query: '2 water bottles',
+      cityId: 'bengaluru',
+    });
+
+    expect(res.shops.map((s) => s.shop.id)).toEqual(['shop-grocery-water']);
+    expect(res.products.map((p) => p.product.id)).toEqual(['prod-water-1l']);
+  });
 });

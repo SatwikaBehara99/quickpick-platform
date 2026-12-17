@@ -60,7 +60,7 @@ export function ProductFormModal({
       setDescription('');
       setPriceRupees('180');
       setStockCount('12');
-      setUnitLabel('1 piece');
+      setUnitLabel('piece');
       setBadge('');
       setImageUrl('');
       setIsAvailable(true);
@@ -157,12 +157,12 @@ export function ProductFormModal({
                 />
               </View>
               <View style={[styles.field, { flex: 1 }]}>
-                <Text style={[styles.label, { color: colors.fgSecondary }]}>Unit Label</Text>
+                <Text style={[styles.label, { color: colors.fgSecondary }]}>Unit of Measure</Text>
                 <TextInput
                   testID="merchant-product-unit"
                   value={unitLabel}
                   onChangeText={setUnitLabel}
-                  placeholder="1 piece"
+                  placeholder="piece"
                   placeholderTextColor={colors.fgMuted}
                   style={[
                     styles.input,
@@ -174,13 +174,13 @@ export function ProductFormModal({
 
             <View style={styles.rowTwo}>
               <View style={[styles.field, { flex: 1 }]}>
-                <Text style={[styles.label, { color: colors.fgSecondary }]}>Price (₹) *</Text>
+                <Text style={[styles.label, { color: colors.fgSecondary }]}>Unit Price (₹) *</Text>
                 <TextInput
                   testID="merchant-product-price"
                   value={priceRupees}
                   onChangeText={setPriceRupees}
                   keyboardType="decimal-pad"
-                  placeholder="180"
+                  placeholder="20"
                   placeholderTextColor={colors.fgMuted}
                   style={[
                     styles.input,

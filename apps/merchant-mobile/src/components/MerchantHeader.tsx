@@ -27,8 +27,8 @@ export function MerchantHeader({
         styles.wrapper,
         {
           paddingTop: Math.max(insets.top, 10),
-          backgroundColor: colors.surface,
-          borderBottomColor: colors.border,
+          backgroundColor: colors.headerBg,
+          borderBottomColor: colors.headerBorder,
         },
       ]}
     >
@@ -48,10 +48,10 @@ export function MerchantHeader({
               }}
               style={[
                 styles.iconBtn,
-                { borderColor: colors.borderStrong, backgroundColor: colors.surfaceMuted },
+                { borderColor: 'rgba(255,255,255,0.22)', backgroundColor: 'rgba(255,255,255,0.12)' },
               ]}
             >
-              <Text style={[styles.backText, { color: colors.fg }]}>←</Text>
+              <Text style={[styles.backText, { color: '#FFFFFF' }]}>←</Text>
             </Pressable>
           ) : (
             <View style={[styles.logoBox, { backgroundColor: colors.brand }]}>
@@ -59,11 +59,11 @@ export function MerchantHeader({
             </View>
           )}
           <View style={styles.titleWrap}>
-            <Text style={[styles.title, { color: colors.fg }]} numberOfLines={1}>
+            <Text style={[styles.title, { color: '#FFFFFF' }]} numberOfLines={1}>
               {title}
             </Text>
             {activeShop ? (
-              <Text style={[styles.subtitle, { color: colors.fgMuted }]} numberOfLines={1}>
+              <Text style={[styles.subtitle, { color: '#94A3B8' }]} numberOfLines={1}>
                 {activeShop.name} · {activeShop.isOpen ? 'Open' : 'Closed'}
               </Text>
             ) : null}
@@ -80,10 +80,10 @@ export function MerchantHeader({
               disabled={refreshing}
               style={[
                 styles.pillBtn,
-                { borderColor: colors.borderStrong, backgroundColor: colors.surfaceMuted },
+                { borderColor: 'rgba(255,255,255,0.22)', backgroundColor: 'rgba(255,255,255,0.12)' },
               ]}
             >
-              <Text style={[styles.pillText, { color: colors.fg }]}>
+              <Text style={[styles.pillText, { color: '#FFFFFF' }]}>
                 {refreshing ? '...' : 'Sync'}
               </Text>
             </Pressable>
@@ -98,10 +98,10 @@ export function MerchantHeader({
             onPress={toggleTheme}
             style={[
               styles.pillBtn,
-              { borderColor: colors.borderStrong, backgroundColor: colors.surfaceMuted },
+              { borderColor: 'rgba(255,255,255,0.22)', backgroundColor: 'rgba(255,255,255,0.12)' },
             ]}
           >
-            <Text style={[styles.pillText, { color: colors.fg }]}>
+            <Text style={[styles.pillText, { color: '#FFFFFF' }]}>
               {mode === 'dark' ? 'Light' : 'Dark'}
             </Text>
           </Pressable>

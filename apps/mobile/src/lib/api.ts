@@ -1,7 +1,12 @@
 import {
   AuthResponse,
+  CatalogSuggestionItem,
   CitySummary,
+  NotificationSummary,
   OrderSummary,
+  PaymentMethod,
+  RequestOtpResponse,
+  ScheduleMode,
   ShopSummary,
   SmartSearchResponse,
   UserSummary,
@@ -72,10 +77,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return (await response.json()) as T;
 }
 
-export function loginUser(email: string, password: string): Promise<AuthResponse> {
+export function loginUser(identifier: string, password: string): Promise<AuthResponse> {
   return request<AuthResponse>('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ identifier, password }),
   });
 }
 
@@ -83,15 +88,56 @@ export function registerCustomer(
   fullName: string,
   email: string,
   password: string,
+  phone?: string,
 ): Promise<AuthResponse> {
   return request<AuthResponse>('/auth/register/customer', {
     method: 'POST',
-    body: JSON.stringify({ fullName, email, password }),
+    body: JSON.stringify({ fullName, email, password, ...(phone ? { phone } : {}) }),
+  });
+}
+
+export function requestCustomerOtp(
+  identifier: string,
+  fullName?: string,
+): Promise<RequestOtpResponse> {
+  return request<RequestOtpResponse>('/auth/otp/request', {
+    method: 'POST',
+    body: JSON.stringify({ identifier, ...(fullName ? { fullName } : {}) }),
+  });
+}
+
+export function verifyCustomerOtp(
+  identifier: string,
+  otp: string,
+  fullName?: string,
+): Promise<AuthResponse> {
+  return request<AuthResponse>('/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({ identifier, otp, ...(fullName ? { fullName } : {}) }),
   });
 }
 
 export function fetchMe(token: string): Promise<UserSummary> {
   return request<UserSummary>('/auth/me', { token });
+}
+
+export function updateMyProfile(
+  token: string,
+  payload: {
+    fullName?: string;
+    phone?: string;
+    addressLine?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    profileNote?: string;
+  },
+): Promise<UserSummary> {
+  return request<UserSummary>('/auth/me', {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify(payload),
+  });
 }
 
 export function fetchCities(): Promise<CitySummary[]> {
@@ -149,13 +195,39 @@ export function smartSearchCatalog(payload: {
   });
 }
 
+export function fetchProductSuggestions(params: {
+  q: string;
+  cityId?: string;
+  shopId?: string;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+}): Promise<CatalogSuggestionItem[]> {
+  const qs = new URLSearchParams();
+  qs.set('q', params.q);
+  if (params.cityId && params.cityId !== 'all') qs.set('cityId', params.cityId);
+  if (params.shopId) qs.set('shopId', params.shopId);
+  if (params.lat !== undefined) qs.set('lat', String(params.lat));
+  if (params.lng !== undefined) qs.set('lng', String(params.lng));
+  if (params.radiusKm !== undefined) qs.set('radiusKm', String(params.radiusKm));
+  return request<CatalogSuggestionItem[]>(`/products/suggestions?${qs.toString()}`);
+}
+
 export function createCustomerOrder(
   token: string,
   payload: {
     shopId: string;
-    items: Array<{ productId: string; quantity: number }>;
+    items?: Array<{ productId: string; quantity: number; customText?: string }>;
+    customItems?: Array<{
+      customText: string;
+      quantity?: number;
+      requestedQuantityText?: string;
+    }>;
+    scheduleMode?: ScheduleMode;
+    requestedTime?: string;
     pickupWindowLabel?: string;
     pickupOffsetMinutes?: number;
+    paymentMethod?: PaymentMethod;
     notes?: string;
   },
 ): Promise<OrderSummary> {
@@ -164,6 +236,37 @@ export function createCustomerOrder(
     token,
     body: JSON.stringify(payload),
   });
+}
+
+export function simulateOrderDemoPayment(
+  token: string,
+  orderId: string,
+  outcome: 'APPROVE' | 'FAIL',
+): Promise<OrderSummary> {
+  return request<OrderSummary>(`/orders/${encodeURIComponent(orderId)}/demo-payment`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ outcome }),
+  });
+}
+
+export function fetchNotifications(token: string): Promise<{
+  items: NotificationSummary[];
+  unreadCount: number;
+}> {
+  return request<{ items: NotificationSummary[]; unreadCount: number }>('/notifications', {
+    token,
+  });
+}
+
+export function markNotificationRead(
+  token: string,
+  notificationId: string,
+): Promise<NotificationSummary> {
+  return request<NotificationSummary>(
+    `/notifications/${encodeURIComponent(notificationId)}/read`,
+    { method: 'PATCH', token },
+  );
 }
 
 export function fetchMyOrders(token: string): Promise<OrderSummary[]> {

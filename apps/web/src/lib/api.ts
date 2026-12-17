@@ -1,23 +1,33 @@
 import {
+  ActivityLogRecord,
   AdminAnalyticsData,
   AdminOrderRecord,
   AdminOverviewMetrics,
+  AdminPaymentRecord,
   AdminProductRecord,
   AdminShopDetail,
   AdminShopRecord,
   AdminUserDetail,
   AdminUserRecord,
   AuthResponse,
+  CatalogSuggestionItem,
   CitySummary,
   MerchantDashboardSummary,
+  NotificationSummary,
   OrderStatus,
   OrderSummary,
   PaginatedResponse,
+  PaymentMethod,
+  PaymentStatus,
   ProductModerationStatus,
   ProductSummary,
+  RequestOtpResponse,
+  ScheduleMode,
   ShopStatus,
   ShopSummary,
   SmartSearchResponse,
+  SupportTicketRecord,
+  SupportTicketStatus,
   UserRole,
   UserSummary,
 } from '@quickpick/shared-types';
@@ -131,8 +141,32 @@ export function fetchShopProducts(
   );
 }
 
+export function fetchProductSuggestions(
+  params: {
+    q: string;
+    cityId?: string;
+    shopId?: string;
+    lat?: number;
+    lng?: number;
+    radiusKm?: number;
+  },
+  signal?: AbortSignal,
+): Promise<CatalogSuggestionItem[]> {
+  const qs = new URLSearchParams();
+  qs.set('q', params.q);
+  if (params.cityId && params.cityId !== 'all') qs.set('cityId', params.cityId);
+  if (params.shopId) qs.set('shopId', params.shopId);
+  if (params.lat !== undefined) qs.set('lat', String(params.lat));
+  if (params.lng !== undefined) qs.set('lng', String(params.lng));
+  if (params.radiusKm !== undefined) qs.set('radiusKm', String(params.radiusKm));
+  return request<CatalogSuggestionItem[]>(`/products/suggestions?${qs.toString()}`, {
+    signal,
+  });
+}
+
 export function registerCustomer(payload: {
   email: string;
+  phone?: string;
   password: string;
   fullName: string;
 }): Promise<AuthResponse> {
@@ -143,10 +177,32 @@ export function registerCustomer(payload: {
 }
 
 export function loginUser(payload: {
-  email: string;
+  email?: string;
+  identifier?: string;
   password: string;
 }): Promise<AuthResponse> {
   return request<AuthResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function requestCustomerOtp(payload: {
+  identifier: string;
+  fullName?: string;
+}): Promise<RequestOtpResponse> {
+  return request<RequestOtpResponse>('/auth/otp/request', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function verifyCustomerOtp(payload: {
+  identifier: string;
+  otp: string;
+  fullName?: string;
+}): Promise<AuthResponse> {
+  return request<AuthResponse>('/auth/otp/verify', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -156,13 +212,40 @@ export function fetchMe(token: string): Promise<UserSummary> {
   return request<UserSummary>('/auth/me', { token });
 }
 
+export function updateMyProfile(
+  token: string,
+  payload: {
+    fullName?: string;
+    phone?: string;
+    addressLine?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    profileNote?: string;
+  },
+): Promise<UserSummary> {
+  return request<UserSummary>('/auth/me', {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
 export function createOrder(
   token: string,
   payload: {
     shopId: string;
-    items: Array<{ productId: string; quantity: number }>;
+    items?: Array<{ productId: string; quantity: number; customText?: string }>;
+    customItems?: Array<{
+      customText: string;
+      quantity?: number;
+      requestedQuantityText?: string;
+    }>;
+    scheduleMode?: ScheduleMode;
+    requestedTime?: string;
     pickupWindowLabel?: string;
     pickupOffsetMinutes?: number;
+    paymentMethod?: PaymentMethod;
     notes?: string;
   },
 ): Promise<OrderSummary> {
@@ -171,6 +254,59 @@ export function createOrder(
     token,
     body: JSON.stringify(payload),
   });
+}
+
+export function simulateOrderDemoPayment(
+  token: string,
+  orderId: string,
+  outcome: 'APPROVE' | 'FAIL',
+): Promise<OrderSummary> {
+  return request<OrderSummary>(`/orders/${encodeURIComponent(orderId)}/demo-payment`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ outcome }),
+  });
+}
+
+export function fetchNotifications(token: string): Promise<{
+  items: NotificationSummary[];
+  unreadCount: number;
+}> {
+  return request<{ items: NotificationSummary[]; unreadCount: number }>('/notifications', {
+    token,
+  });
+}
+
+export function markNotificationRead(
+  token: string,
+  notificationId: string,
+): Promise<NotificationSummary> {
+  return request<NotificationSummary>(
+    `/notifications/${encodeURIComponent(notificationId)}/read`,
+    { method: 'PATCH', token },
+  );
+}
+
+export function markAllNotificationsRead(token: string): Promise<{ updatedCount: number }> {
+  return request<{ updatedCount: number }>('/notifications/read-all', {
+    method: 'PATCH',
+    token,
+  });
+}
+
+export function createSupportTicket(
+  token: string,
+  payload: { subject: string; message: string; orderId?: string },
+): Promise<SupportTicketRecord> {
+  return request<SupportTicketRecord>('/support/tickets', {
+    method: 'POST',
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchMySupportTickets(token: string): Promise<SupportTicketRecord[]> {
+  return request<SupportTicketRecord[]>('/support/tickets/my', { token });
 }
 
 export function fetchOrderById(
@@ -198,8 +334,14 @@ export function cancelCustomerOrder(
 
 export function registerMerchant(payload: {
   email: string;
+  phone: string;
   password: string;
   fullName: string;
+  shopName: string;
+  shopCategory: string;
+  shopAddress: string;
+  cityId: string;
+  neighborhood?: string;
 }): Promise<AuthResponse> {
   return request<AuthResponse>('/auth/register/merchant', {
     method: 'POST',
@@ -299,7 +441,7 @@ export function fetchMerchantOrders(
 export function updateMerchantOrderStatus(
   token: string,
   orderId: string,
-  payload: { status: OrderStatus; pickupCode?: string },
+  payload: { status: OrderStatus; pickupCode?: string; rejectionReason?: string },
 ): Promise<OrderSummary> {
   return request<OrderSummary>(
     `/orders/${encodeURIComponent(orderId)}/status`,
@@ -545,4 +687,60 @@ export function smartSearchCatalog(
     body: JSON.stringify(payload),
     signal,
   });
+}
+
+export function fetchAdminPayments(
+  token: string,
+  params: {
+    search?: string;
+    paymentMethod?: PaymentMethod;
+    paymentStatus?: PaymentStatus;
+    page?: number;
+    pageSize?: number;
+  } = {},
+): Promise<PaginatedResponse<AdminPaymentRecord>> {
+  return request<PaginatedResponse<AdminPaymentRecord>>(
+    `/admin/payments${buildQuery(params)}`,
+    { token },
+  );
+}
+
+export function fetchAdminActivityLogs(
+  token: string,
+  params: { search?: string; page?: number; pageSize?: number } = {},
+): Promise<PaginatedResponse<ActivityLogRecord>> {
+  return request<PaginatedResponse<ActivityLogRecord>>(
+    `/admin/activity${buildQuery(params)}`,
+    { token },
+  );
+}
+
+export function fetchAdminSupportTickets(
+  token: string,
+  params: {
+    search?: string;
+    status?: SupportTicketStatus;
+    page?: number;
+    pageSize?: number;
+  } = {},
+): Promise<PaginatedResponse<SupportTicketRecord>> {
+  return request<PaginatedResponse<SupportTicketRecord>>(
+    `/admin/support-tickets${buildQuery(params)}`,
+    { token },
+  );
+}
+
+export function updateAdminSupportTicket(
+  token: string,
+  ticketId: string,
+  payload: { status?: SupportTicketStatus; adminNotes?: string },
+): Promise<SupportTicketRecord> {
+  return request<SupportTicketRecord>(
+    `/admin/support-tickets/${encodeURIComponent(ticketId)}`,
+    {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(payload),
+    },
+  );
 }

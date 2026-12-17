@@ -4,42 +4,83 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   MerchantDashboardSummary,
+  OrderItemApprovalStatus,
+  OrderItemKind,
   OrderStatus,
   OrderSummary,
+  PaymentMethod,
+  PaymentStatus,
   ProductModerationStatus,
+  ScheduleMode,
+  ScheduleNegotiationStatus,
   ShopStatus,
   UserRole,
 } from '@quickpick/shared-types';
-import { canTransitionOrderStatus } from '@quickpick/validation';
+import {
+  canTransitionOrderStatus,
+  validateScheduleTimeAgainstShop,
+} from '@quickpick/validation';
 import { randomInt } from 'crypto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { PrismaService } from '../../database/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { SimulatePaymentDto } from './dto/simulate-payment.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { VerifyPickupDto } from './dto/verify-pickup.dto';
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly notifications?: NotificationsService,
+  ) { }
 
   async createOrder(
     customerId: string,
     dto: CreateOrderDto,
   ): Promise<OrderSummary> {
+    const catalogInputs = dto.items ?? [];
+    const customInputs = (dto.customItems ?? []).filter(
+      (item) => item.customText?.trim().length > 0,
+    );
+
+    if (catalogInputs.length === 0 && customInputs.length === 0) {
+      throw new BadRequestException(
+        'Order must contain at least one catalog product or free-text request.',
+      );
+    }
+
     const mergedQuantities = new Map<string, number>();
-    for (const item of dto.items) {
+    const mergedCustomTexts = new Map<string, string>();
+    for (const item of catalogInputs) {
       mergedQuantities.set(
         item.productId,
         (mergedQuantities.get(item.productId) ?? 0) + item.quantity,
       );
+      const cleanCustom = item.customText?.trim();
+      if (cleanCustom && !mergedCustomTexts.has(item.productId)) {
+        mergedCustomTexts.set(item.productId, cleanCustom);
+      }
     }
 
     const productIds = Array.from(mergedQuantities.keys());
-    const offsetMins = dto.pickupOffsetMinutes ?? 20;
-    const pickupWindowStart = new Date(Date.now() + offsetMins * 60 * 1000);
+    const scheduleMode = dto.scheduleMode ?? ScheduleMode.READY_BY;
+    const paymentMethod = dto.paymentMethod ?? PaymentMethod.CASH_AT_SHOP;
+
+    let pickupWindowStart: Date;
+    let requestedTime: Date | null = null;
+    if (dto.requestedTime) {
+      requestedTime = new Date(dto.requestedTime);
+      pickupWindowStart = requestedTime;
+    } else {
+      const offsetMins = dto.pickupOffsetMinutes ?? 20;
+      pickupWindowStart = new Date(Date.now() + offsetMins * 60 * 1000);
+    }
     const pickupWindowEnd = new Date(
       pickupWindowStart.getTime() + 30 * 60 * 1000,
     );
@@ -72,12 +113,25 @@ export class OrdersService {
         );
       }
 
-      const products = await tx.product.findMany({
-        where: {
-          id: { in: productIds },
-          shopId: dto.shopId,
-        },
-      });
+      if (dto.requestedTime) {
+        const scheduleCheck = validateScheduleTimeAgainstShop(dto.requestedTime, {
+          openHours: shop.openHours,
+          prepMinutesMin: shop.prepMinutesMin,
+        });
+        if (!scheduleCheck.valid) {
+          throw new BadRequestException(scheduleCheck.reason);
+        }
+      }
+
+      const products =
+        productIds.length > 0
+          ? await tx.product.findMany({
+            where: {
+              id: { in: productIds },
+              shopId: dto.shopId,
+            },
+          })
+          : [];
 
       if (products.length !== productIds.length) {
         throw new BadRequestException(
@@ -87,10 +141,14 @@ export class OrdersService {
 
       let totalMinor = 0;
       const orderItemsData: Array<{
-        productId: string;
+        productId: string | null;
         productNameSnapshot: string;
         unitPriceMinor: number;
         quantity: number;
+        itemKind: OrderItemKind;
+        customText?: string | null;
+        requestedQuantityText?: string | null;
+        approvalStatus: OrderItemApprovalStatus;
       }> = [];
 
       for (const product of products) {
@@ -134,11 +192,30 @@ export class OrdersService {
           productNameSnapshot: product.name,
           unitPriceMinor: product.priceMinor,
           quantity: requestedQty,
+          itemKind: OrderItemKind.CATALOG,
+          customText: mergedCustomTexts.get(product.id) ?? null,
+          approvalStatus: OrderItemApprovalStatus.CONFIRMED,
+        });
+      }
+
+      for (const custom of customInputs) {
+        const qty = custom.quantity ?? 1;
+        const cleanText = custom.customText.trim();
+        orderItemsData.push({
+          productId: null,
+          productNameSnapshot: cleanText,
+          unitPriceMinor: 0,
+          quantity: qty,
+          itemKind: OrderItemKind.CUSTOM_TEXT,
+          customText: cleanText,
+          requestedQuantityText: custom.requestedQuantityText?.trim() || `${qty}`,
+          approvalStatus: OrderItemApprovalStatus.PENDING_MERCHANT,
         });
       }
 
       const pickupCode = await this.generateUniquePickupCode(tx, dto.shopId);
       const orderNumber = await this.generateUniqueOrderNumber(tx);
+      const isUpiDemo = paymentMethod === PaymentMethod.UPI_DEMO;
 
       return tx.order.create({
         data: {
@@ -148,9 +225,23 @@ export class OrdersService {
           status: OrderStatus.PENDING,
           pickupCode,
           pickupWindowLabel:
-            dto.pickupWindowLabel?.trim() || 'Express Pickup (Ready in 15–20 mins)',
+            dto.pickupWindowLabel?.trim() ||
+            (scheduleMode === ScheduleMode.PICKUP_AT
+              ? 'Pickup At Scheduled Window'
+              : 'Ready By Express Pickup (15–20 mins)'),
           pickupWindowStart,
           pickupWindowEnd,
+          scheduleMode,
+          requestedTime,
+          scheduleStatus: ScheduleNegotiationStatus.NONE,
+          paymentMethod,
+          paymentStatus: isUpiDemo
+            ? PaymentStatus.DEMO_PENDING
+            : PaymentStatus.PAY_AT_SHOP,
+          paymentReference: isUpiDemo ? `DEMO-UPI-${orderNumber}` : null,
+          paymentSimulatedNotice: isUpiDemo
+            ? 'DEMO / SIMULATED UPI payment (no real money transferred)'
+            : null,
           totalMinor,
           notes: dto.notes?.trim() || null,
           items: {
@@ -160,6 +251,7 @@ export class OrdersService {
         include: {
           shop: {
             select: {
+              ownerId: true,
               name: true,
               address: true,
               pickupInstructions: true,
@@ -170,7 +262,29 @@ export class OrdersService {
       });
     });
 
-    return this.toOrderSummary(createdOrder);
+    const shopOwnerId = (createdOrder.shop as { ownerId?: string })?.ownerId;
+    if (shopOwnerId) {
+      await this.notifications?.createNotification({
+        userId: shopOwnerId,
+        type: 'NEW_ORDER',
+        title: 'New pre-order received.',
+        message: `Order ${createdOrder.orderNumber} is waiting for your acceptance.`,
+        orderId: createdOrder.id,
+      });
+    }
+    await this.notifications?.recordActivity({
+      actorId: customerId,
+      actorRole: UserRole.CUSTOMER,
+      action: 'ORDER_CREATED',
+      targetType: 'ORDER',
+      targetId: createdOrder.id,
+      summary: `Order ${createdOrder.orderNumber} created (${paymentMethod}, ${scheduleMode})`,
+      metadata: { customItemsCount: customInputs.length },
+    });
+
+    return this.toOrderSummary(createdOrder, {
+      maskPickupCode: this.shouldMaskPickupCode(createdOrder.status as OrderStatus),
+    });
   }
 
   async listCustomerOrders(customerId: string): Promise<OrderSummary[]> {
@@ -191,7 +305,10 @@ export class OrdersService {
 
     return orders.map((o) =>
       this.toOrderSummary(o, {
-        maskPickupCode: o.status !== OrderStatus.PICKED_UP,
+        maskPickupCode:
+          o.status === OrderStatus.PENDING ||
+          o.status === OrderStatus.CANCELLED ||
+          o.status === OrderStatus.REJECTED,
       }),
     );
   }
@@ -222,6 +339,7 @@ export class OrdersService {
           select: {
             fullName: true,
             email: true,
+            phone: true,
           },
         },
         shop: {
@@ -238,7 +356,10 @@ export class OrdersService {
 
     return orders.map((o) =>
       this.toOrderSummary(o, {
-        maskPickupCode: o.status !== OrderStatus.PICKED_UP,
+        maskPickupCode:
+          o.status === OrderStatus.PENDING ||
+          o.status === OrderStatus.CANCELLED ||
+          o.status === OrderStatus.REJECTED,
       }),
     );
   }
@@ -383,6 +504,7 @@ export class OrdersService {
           select: {
             fullName: true,
             email: true,
+            phone: true,
           },
         },
         shop: {
@@ -410,9 +532,8 @@ export class OrdersService {
     }
 
     const maskPickupCode =
-      !isOwnerCustomer &&
       !isAdmin &&
-      order.status !== OrderStatus.PICKED_UP;
+      this.shouldMaskPickupCode(order.status as OrderStatus);
 
     return this.toOrderSummary(order, { maskPickupCode });
   }
@@ -432,6 +553,7 @@ export class OrdersService {
               name: true,
               address: true,
               pickupInstructions: true,
+              status: true,
             },
           },
           items: true,
@@ -443,6 +565,14 @@ export class OrdersService {
       }
       if (order.shop.ownerId !== merchantId) {
         throw new ForbiddenException('You do not own this order’s shop.');
+      }
+      if (
+        (order.shop as { status?: string }).status === ShopStatus.PENDING_APPROVAL ||
+        (order.shop as { status?: string }).status === ShopStatus.REJECTED
+      ) {
+        throw new ForbiddenException(
+          'Shop must be approved before performing order fulfillment actions.',
+        );
       }
 
       const currentStatus = order.status as OrderStatus;
@@ -460,9 +590,40 @@ export class OrdersService {
         }
       }
 
+      const updateData: Record<string, unknown> = { status: dto.status };
+      if (dto.status === OrderStatus.REJECTED) {
+        const cleanReason = dto.rejectionReason?.trim();
+        if (!cleanReason) {
+          throw new BadRequestException(
+            'Please provide a reason for rejecting this order.',
+          );
+        }
+        updateData.rejectionReason = cleanReason;
+      }
+
+      if (dto.status === OrderStatus.CONFIRMED) {
+        updateData.pickupCode = await this.generateUniquePickupCode(
+          tx,
+          order.shopId,
+        );
+        updateData.requiresCustomerConfirmation = false;
+        updateData.scheduleStatus = ScheduleNegotiationStatus.CONFIRMED;
+        updateData.confirmedTime =
+          (order as { requestedTime?: Date | null }).requestedTime ??
+          order.pickupWindowStart;
+      }
+      if (
+        (dto.status === OrderStatus.REJECTED ||
+          dto.status === OrderStatus.CANCELLED) &&
+        (order as { paymentMethod?: string }).paymentMethod ===
+        PaymentMethod.UPI_DEMO
+      ) {
+        updateData.paymentStatus = PaymentStatus.VOIDED;
+      }
+
       const claimed = await tx.order.updateMany({
         where: { id: orderId, status: currentStatus },
-        data: { status: dto.status },
+        data: updateData,
       });
       if (claimed.count === 0) {
         throw new ConflictException(
@@ -484,6 +645,7 @@ export class OrdersService {
             select: {
               fullName: true,
               email: true,
+              phone: true,
             },
           },
           shop: {
@@ -504,8 +666,135 @@ export class OrdersService {
       return refreshed;
     });
 
+    const shopName = updated.shop?.name ?? 'Shop';
+    const rejectionReason = (updated as { rejectionReason?: string | null })
+      .rejectionReason;
+    if (
+      updated.status === OrderStatus.CONFIRMED ||
+      updated.status === OrderStatus.READY_FOR_PICKUP ||
+      updated.status === OrderStatus.PICKED_UP ||
+      updated.status === OrderStatus.REJECTED
+    ) {
+      await this.notifications?.createNotification({
+        userId: updated.customerId,
+        type: `ORDER_${updated.status}`,
+        title:
+          updated.status === OrderStatus.CONFIRMED
+            ? 'Your order has been accepted.'
+            : updated.status === OrderStatus.READY_FOR_PICKUP
+              ? 'Your order is ready for pickup.'
+              : updated.status === OrderStatus.PICKED_UP
+                ? 'Your order has been successfully delivered.'
+                : `Order ${updated.orderNumber} was rejected`,
+        message:
+          updated.status === OrderStatus.CONFIRMED
+            ? `${shopName} accepted order ${updated.orderNumber}.`
+            : updated.status === OrderStatus.READY_FOR_PICKUP
+              ? `${shopName} marked order ${updated.orderNumber} ready. Share your pickup OTP at collection.`
+              : updated.status === OrderStatus.PICKED_UP
+                ? `${shopName} confirmed pickup for order ${updated.orderNumber}.`
+                : `${shopName} could not fulfil order ${updated.orderNumber}. Reason: ${rejectionReason ?? 'Rejected by shop.'}`,
+        orderId: updated.id,
+      });
+    }
+    await this.notifications?.recordActivity({
+      actorId: merchantId,
+      actorRole: UserRole.MERCHANT,
+      action: 'ORDER_STATUS_CHANGED',
+      targetType: 'ORDER',
+      targetId: updated.id,
+      summary:
+        updated.status === OrderStatus.REJECTED && rejectionReason
+          ? `Order ${updated.orderNumber} rejected (${rejectionReason})`
+          : `Order ${updated.orderNumber} transitioned to ${updated.status}`,
+    });
+
     return this.toOrderSummary(updated, {
-      maskPickupCode: updated.status !== OrderStatus.PICKED_UP,
+      maskPickupCode: this.shouldMaskPickupCode(updated.status as OrderStatus),
+    });
+  }
+
+  /** Simulates a DEMO / PORTFOLIO UPI payment outcome cleanly without transferring real money. */
+  async simulateDemoPayment(
+    orderId: string,
+    customerId: string,
+    dto: SimulatePaymentDto,
+  ): Promise<OrderSummary> {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: {
+          shop: {
+            select: {
+              ownerId: true,
+              name: true,
+              address: true,
+              pickupInstructions: true,
+            },
+          },
+          items: true,
+        },
+      });
+
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+      if (order.customerId !== customerId) {
+        throw new ForbiddenException('You can only pay for your own orders.');
+      }
+      if (order.paymentMethod !== PaymentMethod.UPI_DEMO) {
+        throw new BadRequestException(
+          'This order uses Cash at Shop and does not support UPI demo simulation.',
+        );
+      }
+      if (
+        order.status === OrderStatus.CANCELLED ||
+        order.status === OrderStatus.REJECTED
+      ) {
+        throw new BadRequestException(
+          'Cannot simulate payment for a cancelled or rejected order.',
+        );
+      }
+
+      const nextPaymentStatus =
+        dto.outcome === 'APPROVE'
+          ? PaymentStatus.DEMO_PAID
+          : PaymentStatus.DEMO_FAILED;
+
+      return tx.order.update({
+        where: { id: orderId },
+        data: {
+          paymentStatus: nextPaymentStatus,
+          paymentSimulatedNotice:
+            dto.outcome === 'APPROVE'
+              ? 'DEMO / SIMULATED UPI payment approved (portfolio demo only — no real money transferred)'
+              : 'DEMO / SIMULATED UPI payment marked failed (you can retry or switch to Cash at Shop at the counter)',
+        },
+        include: {
+          shop: {
+            select: {
+              ownerId: true,
+              name: true,
+              address: true,
+              pickupInstructions: true,
+            },
+          },
+          items: true,
+        },
+      });
+    });
+
+    await this.notifications?.recordActivity({
+      actorId: customerId,
+      actorRole: UserRole.CUSTOMER,
+      action: 'UPI_DEMO_PAYMENT_UPDATED',
+      targetType: 'ORDER',
+      targetId: updated.id,
+      summary: `Simulated UPI payment ${dto.outcome} on ${updated.orderNumber} (${updated.paymentStatus})`,
+    });
+
+    return this.toOrderSummary(updated, {
+      maskPickupCode: this.shouldMaskPickupCode(updated.status as OrderStatus),
     });
   }
 
@@ -539,9 +828,15 @@ export class OrdersService {
         );
       }
 
+      const updateCancelData: Record<string, unknown> = {
+        status: OrderStatus.CANCELLED,
+      };
+      if ((order as { paymentMethod?: string }).paymentMethod === PaymentMethod.UPI_DEMO) {
+        updateCancelData.paymentStatus = PaymentStatus.VOIDED;
+      }
       const claimed = await tx.order.updateMany({
         where: { id: orderId, status: currentStatus },
-        data: { status: OrderStatus.CANCELLED },
+        data: updateCancelData,
       });
       if (claimed.count === 0) {
         throw new ConflictException(
@@ -558,10 +853,12 @@ export class OrdersService {
             select: {
               fullName: true,
               email: true,
+              phone: true,
             },
           },
           shop: {
             select: {
+              ownerId: true,
               name: true,
               address: true,
               pickupInstructions: true,
@@ -578,14 +875,44 @@ export class OrdersService {
       return refreshed;
     });
 
-    return this.toOrderSummary(cancelled, { maskPickupCode: false });
+    const ownerId = (cancelled.shop as { ownerId?: string })?.ownerId;
+    if (ownerId) {
+      await this.notifications?.createNotification({
+        userId: ownerId,
+        type: 'ORDER_CANCELLED',
+        title: `Order ${cancelled.orderNumber} Cancelled`,
+        message: `Customer cancelled pre-order ${cancelled.orderNumber}. Reserved store stock was released.`,
+        orderId: cancelled.id,
+      });
+    }
+    await this.notifications?.recordActivity({
+      actorId: customerId,
+      actorRole: UserRole.CUSTOMER,
+      action: 'ORDER_CANCELLED',
+      targetType: 'ORDER',
+      targetId: cancelled.id,
+      summary: `Customer cancelled order ${cancelled.orderNumber}`,
+    });
+
+    return this.toOrderSummary(cancelled, {
+      maskPickupCode: this.shouldMaskPickupCode(cancelled.status as OrderStatus),
+    });
+  }
+
+  private shouldMaskPickupCode(status: OrderStatus): boolean {
+    return (
+      status === OrderStatus.PENDING ||
+      status === OrderStatus.CANCELLED ||
+      status === OrderStatus.REJECTED
+    );
   }
 
   private async restoreOrderStock(
     tx: Pick<PrismaService, 'product'>,
-    items: Array<{ productId: string; quantity: number }>,
+    items: Array<{ productId: string | null; quantity: number }>,
   ): Promise<void> {
     for (const item of items) {
+      if (!item.productId) continue;
       await tx.product.update({
         where: { id: item.productId },
         data: {
@@ -668,12 +995,26 @@ export class OrdersService {
       pickupWindowLabel: string;
       pickupWindowStart: Date;
       pickupWindowEnd: Date;
+      scheduleMode?: string;
+      requestedTime?: Date | null;
+      confirmedTime?: Date | null;
+      proposedTime?: Date | null;
+      proposedWindowLabel?: string | null;
+      scheduleStatus?: string;
+      scheduleProposalReason?: string | null;
+      requiresCustomerConfirmation?: boolean;
+      paymentMethod?: string;
+      paymentStatus?: string;
+      paymentReference?: string | null;
+      paymentSimulatedNotice?: string | null;
       totalMinor: number;
       notes: string | null;
+      rejectionReason?: string | null;
       createdAt: Date;
       customer?: {
         fullName: string;
         email: string;
+        phone?: string | null;
       };
       shop?: {
         name: string;
@@ -683,10 +1024,15 @@ export class OrdersService {
       items: Array<{
         id: string;
         orderId: string;
-        productId: string;
+        productId: string | null;
         productNameSnapshot: string;
         unitPriceMinor: number;
         quantity: number;
+        itemKind?: string;
+        customText?: string | null;
+        requestedQuantityText?: string | null;
+        approvalStatus?: string;
+        merchantNote?: string | null;
       }>;
     },
     options?: { maskPickupCode?: boolean },
@@ -697,6 +1043,7 @@ export class OrdersService {
       customerId: order.customerId,
       customerName: order.customer?.fullName,
       customerEmail: order.customer?.email,
+      customerPhone: order.customer?.phone ?? null,
       shopId: order.shopId,
       shopName: order.shop?.name,
       shopAddress: order.shop?.address,
@@ -706,10 +1053,43 @@ export class OrdersService {
       pickupWindowLabel: order.pickupWindowLabel,
       pickupWindowStart: order.pickupWindowStart.toISOString(),
       pickupWindowEnd: order.pickupWindowEnd.toISOString(),
+      scheduleMode: (order.scheduleMode as ScheduleMode | undefined) ?? ScheduleMode.READY_BY,
+      requestedTime: order.requestedTime ? order.requestedTime.toISOString() : null,
+      confirmedTime: order.confirmedTime ? order.confirmedTime.toISOString() : null,
+      proposedTime: order.proposedTime ? order.proposedTime.toISOString() : null,
+      proposedWindowLabel: order.proposedWindowLabel ?? null,
+      scheduleStatus:
+        (order.scheduleStatus as ScheduleNegotiationStatus | undefined) ??
+        ScheduleNegotiationStatus.NONE,
+      scheduleProposalReason: order.scheduleProposalReason ?? null,
+      requiresCustomerConfirmation: order.requiresCustomerConfirmation ?? false,
+      paymentMethod:
+        (order.paymentMethod as PaymentMethod | undefined) ??
+        PaymentMethod.CASH_AT_SHOP,
+      paymentStatus:
+        (order.paymentStatus as PaymentStatus | undefined) ??
+        PaymentStatus.PAY_AT_SHOP,
+      paymentReference: order.paymentReference ?? null,
+      paymentSimulatedNotice: order.paymentSimulatedNotice ?? null,
       totalMinor: order.totalMinor,
       notes: order.notes,
+      rejectionReason: order.rejectionReason ?? null,
       createdAt: order.createdAt.toISOString(),
-      items: order.items,
+      items: order.items.map((item) => ({
+        id: item.id,
+        orderId: item.orderId,
+        productId: item.productId,
+        productNameSnapshot: item.productNameSnapshot,
+        unitPriceMinor: item.unitPriceMinor,
+        quantity: item.quantity,
+        itemKind: (item.itemKind as OrderItemKind | undefined) ?? OrderItemKind.CATALOG,
+        customText: item.customText ?? null,
+        requestedQuantityText: item.requestedQuantityText ?? null,
+        approvalStatus:
+          (item.approvalStatus as OrderItemApprovalStatus | undefined) ??
+          OrderItemApprovalStatus.CONFIRMED,
+        merchantNote: item.merchantNote ?? null,
+      })),
     };
   }
 }

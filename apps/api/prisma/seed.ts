@@ -1,6 +1,12 @@
 import { PrismaClient, ShopStatus, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import * as fs from 'fs';
+import * as path from 'path';
 import { assertSeedAllowed } from './bootstrap-admin.lib';
+import {
+  seedVizianagaramDemoEnvironment,
+  VIZIANAGARAM_MERCHANTS,
+} from './vizianagaram-merchants';
 
 const prisma = new PrismaClient();
 
@@ -79,9 +85,10 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'customer@quickpick.local' },
-    update: {},
+    update: { phone: '+919876543210' },
     create: {
       email: 'customer@quickpick.local',
+      phone: '+919876543210',
       fullName: 'Aarav Demo Customer',
       passwordHash,
       role: UserRole.CUSTOMER,
@@ -266,6 +273,54 @@ async function main() {
         'Opens tomorrow at 10:00 AM. Pre-orders scheduled for next open slot.',
       accentGradient: 'from-pink-500/20 via-rose-500/10 to-amber-500/10',
     },
+    {
+      id: 'shop-ganesh-sweets',
+      ownerId: merchantBaker.id,
+      cityId: 'bengaluru',
+      name: 'Ganesh Sweets & Snacks',
+      neighborhood: 'Indiranagar 12th Main',
+      category: 'Sweets & Snacks',
+      tagline: 'Fresh mirapakaya bajjis, crispy mixtures & festive Indian sweets',
+      description:
+        'Neighborhood Mithai and hot evening snacks counter preparing mirchi bajjis, kara mixture packets, and laddu boxes fresh to order.',
+      address: '15, 12th Main Road, Indiranagar, Bengaluru',
+      latitude: 12.9718,
+      longitude: 77.6412,
+      status: ShopStatus.APPROVED,
+      isOpen: true,
+      rating: 4.8,
+      reviewCount: 340,
+      prepMinutesMin: 10,
+      prepMinutesMax: 15,
+      openHours: '8:00 AM – 10:00 PM',
+      pickupInstructions:
+        'Collect hot snack parcels directly at the Express Mithai Counter.',
+      accentGradient: 'from-orange-500/20 via-amber-500/10 to-yellow-500/10',
+    },
+    {
+      id: 'shop-sri-sai',
+      ownerId: merchantRoaster.id,
+      cityId: 'bengaluru',
+      name: 'Sri Sai General & Stationery',
+      neighborhood: 'Koramangala 6th Block',
+      category: 'Stationery & Daily Needs',
+      tagline: 'Notebooks, school supplies, fresh eggs & household staples',
+      description:
+        'Trusted corner store stocking 200-page unruled/ruled notebooks, exam packs, farm eggs, and everyday kitchen refills.',
+      address: '42, 6th Block, Koramangala, Bengaluru',
+      latitude: 12.9388,
+      longitude: 77.6211,
+      status: ShopStatus.APPROVED,
+      isOpen: true,
+      rating: 4.7,
+      reviewCount: 215,
+      prepMinutesMin: 8,
+      prepMinutesMax: 15,
+      openHours: '7:30 AM – 10:00 PM',
+      pickupInstructions:
+        'Show your Quick Pick order OTP at the billing desk for pre-packed bags.',
+      accentGradient: 'from-cyan-500/20 via-blue-500/10 to-indigo-500/10',
+    },
   ];
 
   for (const shop of shops) {
@@ -349,6 +404,45 @@ async function main() {
       badge: null,
     },
     {
+      id: 'prod-hc-5',
+      shopId: 'shop-hearth-crumb',
+      name: 'Soft Brioche Burger Buns (4 pcs)',
+      category: 'Buns & Rolls',
+      description: 'Light golden brioche buns baked fresh for homemade sliders and toasties.',
+      priceMinor: 12000,
+      currency: 'INR',
+      stockCount: 15,
+      isAvailable: true,
+      unitLabel: 'Pack of 4',
+      badge: null,
+    },
+    {
+      id: 'prod-hc-6',
+      shopId: 'shop-hearth-crumb',
+      name: 'Almond Biscotti & Butter Cookies',
+      category: 'Biscuits & Cookies',
+      description: 'Twice-baked almond biscotti and crisp cultured butter shortbread tin.',
+      priceMinor: 19500,
+      currency: 'INR',
+      stockCount: 12,
+      isAvailable: true,
+      unitLabel: '200g tin',
+      badge: null,
+    },
+    {
+      id: 'prod-hc-7',
+      shopId: 'shop-hearth-crumb',
+      name: 'Classic Vanilla Bean Sponge Cake (500g)',
+      category: 'Cakes',
+      description: 'Moist Madagascar vanilla sponge frosted with whipped mascarpone cream.',
+      priceMinor: 55000,
+      currency: 'INR',
+      stockCount: 5,
+      isAvailable: true,
+      unitLabel: '500g cake',
+      badge: 'Celebration pick',
+    },
+    {
       id: 'prod-rr-1',
       shopId: 'shop-roast-ritual',
       name: 'Iced Oat Milk Latte',
@@ -427,6 +521,19 @@ async function main() {
       badge: null,
     },
     {
+      id: 'prod-gb-4',
+      shopId: 'shop-greenbasket',
+      name: 'Packaged Drinking Water Bottle (1 L)',
+      category: 'Beverages',
+      description: 'Chilled sealed 1 litre mineral drinking water bottle.',
+      priceMinor: 2000,
+      currency: 'INR',
+      stockCount: 36,
+      isAvailable: true,
+      unitLabel: '1 L bottle',
+      badge: null,
+    },
+    {
       id: 'prod-vc-1',
       shopId: 'shop-vitalcare',
       name: 'Travel First-Aid Compact Kit',
@@ -463,6 +570,19 @@ async function main() {
       stockCount: 4,
       isAvailable: true,
       unitLabel: '50 ml tube',
+      badge: null,
+    },
+    {
+      id: 'prod-vc-4',
+      shopId: 'shop-vitalcare',
+      name: 'Packaged Drinking Water Bottle (1 L)',
+      category: 'Wellness',
+      description: 'Sealed 1 litre purified drinking water bottle.',
+      priceMinor: 2000,
+      currency: 'INR',
+      stockCount: 30,
+      isAvailable: true,
+      unitLabel: '1 L bottle',
       badge: null,
     },
     {
@@ -517,28 +637,158 @@ async function main() {
       unitLabel: '5-inch pot',
       badge: null,
     },
+    {
+      id: 'prod-gs-1',
+      shopId: 'shop-ganesh-sweets',
+      name: 'Mirapakaya Bajji (4 pcs)',
+      category: 'Hot Snacks',
+      description: 'Freshly fried stuffed chilli bajjis served with peanut-mint chutney.',
+      priceMinor: 8000,
+      currency: 'INR',
+      stockCount: 30,
+      isAvailable: true,
+      unitLabel: 'Plate of 4 pcs',
+      badge: 'Hot now',
+    },
+    {
+      id: 'prod-gs-2',
+      shopId: 'shop-ganesh-sweets',
+      name: 'Hot Kara Mixture Packet',
+      category: 'Snacks & Namkeen',
+      description: 'Crisp boondi, sev, curry leaves, and roasted peanuts packed fresh.',
+      priceMinor: 11000,
+      currency: 'INR',
+      stockCount: 25,
+      isAvailable: true,
+      unitLabel: '250g packet',
+      badge: 'Popular',
+    },
+    {
+      id: 'prod-gs-3',
+      shopId: 'shop-ganesh-sweets',
+      name: 'Motichoor Laddu Box',
+      category: 'Sweets',
+      description: 'Pure ghee saffron motichoor laddus packed in a tamper-evident gift box.',
+      priceMinor: 24000,
+      currency: 'INR',
+      stockCount: 18,
+      isAvailable: true,
+      unitLabel: '500g box',
+      badge: 'Bestseller',
+    },
+    {
+      id: 'prod-ss-1',
+      shopId: 'shop-sri-sai',
+      name: 'White Notebook (200 Pages)',
+      category: 'Stationery',
+      description: 'Bright 70 GSM smooth white pages with durable softbound cover.',
+      priceMinor: 6500,
+      currency: 'INR',
+      stockCount: 40,
+      isAvailable: true,
+      unitLabel: '1 notebook',
+      badge: 'Back to school',
+    },
+    {
+      id: 'prod-ss-2',
+      shopId: 'shop-sri-sai',
+      name: 'Farm Fresh Eggs (6 pcs)',
+      category: 'Dairy & Eggs',
+      description: 'Cleaned brown and white farm eggs packed in protective pulp tray.',
+      priceMinor: 5400,
+      currency: 'INR',
+      stockCount: 24,
+      isAvailable: true,
+      unitLabel: '6 pcs pack',
+      badge: null,
+    },
+    {
+      id: 'prod-ss-3',
+      shopId: 'shop-sri-sai',
+      name: 'Open Notebook Packet (6 pcs)',
+      category: 'Stationery',
+      description: 'Six bright white 200-page notebooks bundled in a clean study pack.',
+      priceMinor: 36000,
+      currency: 'INR',
+      stockCount: 18,
+      isAvailable: true,
+      unitLabel: 'Pack of 6',
+      badge: 'Value pack',
+    },
+    {
+      id: 'prod-ss-4',
+      shopId: 'shop-sri-sai',
+      name: 'Smooth Blue Ballpoint Pen',
+      category: 'Writing',
+      description: 'Everyday quick-dry blue ballpoint pen for school and office.',
+      priceMinor: 1500,
+      currency: 'INR',
+      stockCount: 75,
+      isAvailable: true,
+      unitLabel: '1 pen',
+      badge: null,
+    },
+    {
+      id: 'prod-ss-5',
+      shopId: 'shop-sri-sai',
+      name: 'HB Pencil & Eraser Study Pack',
+      category: 'Writing',
+      description: 'Three bonded graphite pencils bundled with a dust-free soft eraser.',
+      priceMinor: 4500,
+      currency: 'INR',
+      stockCount: 30,
+      isAvailable: true,
+      unitLabel: '4 pcs pack',
+      badge: null,
+    },
+    {
+      id: 'prod-ss-6',
+      shopId: 'shop-sri-sai',
+      name: 'Fresh Whole Milk Pouch (500 ml)',
+      category: 'Dairy & Eggs',
+      description: 'Chilled pasteurized milk pouch ready for express pickup.',
+      priceMinor: 3400,
+      currency: 'INR',
+      stockCount: 32,
+      isAvailable: true,
+      unitLabel: '500 ml pouch',
+      badge: null,
+    },
   ];
 
   for (const product of products) {
     await prisma.product.upsert({
       where: { id: product.id },
-      update: {
-        name: product.name,
-        category: product.category,
-        description: product.description,
-        priceMinor: product.priceMinor,
-        currency: product.currency,
-        stockCount: product.stockCount,
-        isAvailable: product.isAvailable,
-        unitLabel: product.unitLabel,
-        badge: product.badge,
-      },
+      update: {},
       create: product,
     });
   }
 
+  const createdVzmCreds = await seedVizianagaramDemoEnvironment(prisma);
+  if (createdVzmCreds.length > 0) {
+    const credsOutPath = path.resolve(
+      __dirname,
+      '../../../.quickpick-dev-credentials.local.json',
+    );
+    fs.writeFileSync(
+      credsOutPath,
+      JSON.stringify(
+        {
+          generatedAt: new Date().toISOString(),
+          note: 'Local development credentials only (gitignored). Do not commit.',
+          merchants: createdVzmCreds,
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(
+      `Provisioned ${createdVzmCreds.length} new Vizianagaram merchants -> saved local-only credentials to .quickpick-dev-credentials.local.json`,
+    );
+  }
+
   console.log(
-    `Seed complete: ${cities.length} cities, ${shops.length} shops, ${products.length} products.`,
+    `Seed complete: ${cities.length + 1} cities, ${shops.length + VIZIANAGARAM_MERCHANTS.length} base+Vizianagaram shops, ${products.length + VIZIANAGARAM_MERCHANTS.reduce((n, m) => n + m.products.length, 0)} products.`,
   );
 }
 

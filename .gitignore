@@ -175,3 +175,7 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Portal Next.js build dirs & local untracked dev credential reports
+apps/web/.next-*
+.quickpick-dev-credentials.local.json

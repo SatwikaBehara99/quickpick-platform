@@ -114,28 +114,49 @@ export default function MobileOrdersScreen() {
                       </Text>
                     </View>
 
-                    {order.status === OrderStatus.CANCELLED ||
+                    {order.status === OrderStatus.PENDING ? (
+                      <View
+                        style={[
+                          styles.codeBar,
+                          { backgroundColor: colors.warningBg, borderColor: `${colors.warningFg}40` },
+                        ]}
+                      >
+                        <Text style={[styles.codeLabel, { color: colors.warningFg }]}>
+                          Waiting for shop
+                        </Text>
+                        <Text style={[styles.metaText, { color: colors.fgSecondary }]}>
+                          OTP appears after acceptance
+                        </Text>
+                      </View>
+                    ) : order.status === OrderStatus.CANCELLED ||
                     order.status === OrderStatus.REJECTED ? (
                       <View
                         style={[
                           styles.codeBar,
-                          { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                          { backgroundColor: colors.dangerBg, borderColor: `${colors.dangerFg}40` },
                         ]}
                       >
-                        <Text style={[styles.codeLabel, { color: colors.fgMuted }]}>Status</Text>
-                        <Text style={[styles.metaText, { color: colors.dangerFg, fontWeight: '700' }]}>
+                        <Text style={[styles.codeLabel, { color: colors.dangerFg }]}>
                           {meta.label}
+                        </Text>
+                        <Text style={[styles.metaText, { color: colors.fgSecondary, flexShrink: 1 }]}>
+                          {order.rejectionReason ?? 'No active pickup OTP'}
                         </Text>
                       </View>
                     ) : (
                       <View
                         style={[
                           styles.codeBar,
-                          { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                          { backgroundColor: colors.brandSoft, borderColor: `${colors.brand}45` },
                         ]}
                       >
-                        <Text style={[styles.codeLabel, { color: colors.fgMuted }]}>Pickup Code</Text>
-                        <Text style={[styles.codeValue, { color: colors.brand }]}>
+                        <Text style={[styles.codeLabel, { color: colors.brandSoftFg }]}>
+                          Pickup OTP
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.codeValue, { color: colors.fg, flexShrink: 0 }]}
+                        >
                           {order.pickupCode}
                         </Text>
                       </View>
@@ -172,5 +193,5 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   codeLabel: { fontSize: 12, fontWeight: '700' },
-  codeValue: { fontSize: 16, fontWeight: '800', letterSpacing: 2 },
+  codeValue: { fontSize: 18, fontWeight: '900', letterSpacing: 4, fontVariant: ['tabular-nums'] },
 });

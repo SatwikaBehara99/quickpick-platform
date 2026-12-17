@@ -1,6 +1,13 @@
 'use client';
 
-import { OrderStatus, OrderSummary } from '@quickpick/shared-types';
+import {
+  OrderItemKind,
+  OrderStatus,
+  OrderSummary,
+  PaymentMethod,
+  PaymentStatus,
+  ScheduleMode,
+} from '@quickpick/shared-types';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useEffect, useState } from 'react';
@@ -13,11 +20,16 @@ import { CheckCircleIcon, ClockIcon, MapPinIcon } from '@/components/ui/Icons';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/StatePanels';
 import { formatPriceMinor } from '@/data/demo-customer-data';
-import { cancelCustomerOrder, fetchOrderById } from '@/lib/api';
+import {
+  cancelCustomerOrder,
+  createSupportTicket,
+  fetchOrderById,
+  simulateOrderDemoPayment,
+} from '@/lib/api';
 
 const ORDER_STEPS: Array<{ status: OrderStatus; label: string }> = [
-  { status: OrderStatus.PENDING, label: 'Order Placed' },
-  { status: OrderStatus.CONFIRMED, label: 'Confirmed' },
+  { status: OrderStatus.PENDING, label: 'Waiting for shop' },
+  { status: OrderStatus.CONFIRMED, label: 'Accepted' },
   { status: OrderStatus.PREPARING, label: 'Preparing' },
   { status: OrderStatus.READY_FOR_PICKUP, label: 'Ready for Pickup' },
   { status: OrderStatus.PICKED_UP, label: 'Picked Up' },
@@ -33,6 +45,46 @@ function OrderConfirmationContent() {
   const [error, setError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [supportSubject, setSupportSubject] = useState('');
+  const [supportMessage, setSupportMessage] = useState('');
+  const [supportNotice, setSupportNotice] = useState<string | null>(null);
+  const [copiedOtp, setCopiedOtp] = useState(false);
+
+  const handleDemoPayment = async (outcome: 'APPROVE' | 'FAIL') => {
+    if (!authToken || !order) return;
+    setBusyAction(true);
+    try {
+      const updated = await simulateOrderDemoPayment(authToken, order.id, outcome);
+      setOrder(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to simulate UPI payment.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleSubmitSupport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authToken || !order) return;
+    setBusyAction(true);
+    try {
+      await createSupportTicket(authToken, {
+        orderId: order.id,
+        subject: supportSubject,
+        message: supportMessage,
+      });
+      setSupportOpen(false);
+      setSupportSubject('');
+      setSupportMessage('');
+      setSupportNotice('Support ticket sent to Quick Pick Admin CRM.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit support ticket.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   const handleCancelOrder = async () => {
     if (!authToken || !order) return;
@@ -54,23 +106,31 @@ function OrderConfirmationContent() {
     if (lastCreatedOrder?.id === orderId) {
       setOrder(lastCreatedOrder);
       setLoading(false);
-      return;
     }
     if (!authToken) {
       setLoading(false);
       return;
     }
 
-    setLoading(true);
-    fetchOrderById(authToken, orderId)
-      .then((fetched) => {
-        setOrder(fetched);
-        setError(null);
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Unable to load order confirmation.');
-      })
-      .finally(() => setLoading(false));
+    const poll = (initial = false) => {
+      if (initial && lastCreatedOrder?.id !== orderId) setLoading(true);
+      fetchOrderById(authToken, orderId)
+        .then((fetched) => {
+          setOrder(fetched);
+          setError(null);
+        })
+        .catch((err) => {
+          if (initial) {
+            setError(err instanceof Error ? err.message : 'Unable to load order confirmation.');
+          }
+        })
+        .finally(() => {
+          if (initial) setLoading(false);
+        });
+    };
+    poll(true);
+    const interval = setInterval(() => poll(false), 15000);
+    return () => clearInterval(interval);
   }, [authToken, lastCreatedOrder, orderId]);
 
   if (loading) {
@@ -109,7 +169,13 @@ function OrderConfirmationContent() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-brand">
               <CheckCircleIcon className="h-5 w-5" />
-              Pre-Order Confirmed
+              {order.status === OrderStatus.PENDING
+                ? 'Order Sent — Waiting for Shop'
+                : order.status === OrderStatus.REJECTED
+                  ? 'Order Rejected by Shop'
+                  : order.status === OrderStatus.CANCELLED
+                    ? 'Order Cancelled'
+                    : 'Order Accepted'}
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">
               {order.shopName ?? 'Quick Pick Store'}
@@ -129,25 +195,63 @@ function OrderConfirmationContent() {
                     : order.status === OrderStatus.PICKED_UP ||
                         order.status === OrderStatus.READY_FOR_PICKUP
                       ? 'success'
-                      : 'brand'
+                      : order.status === OrderStatus.PENDING
+                        ? 'warning'
+                        : 'brand'
                 }
               >
-                {order.status}
+                {order.status === OrderStatus.PENDING ? 'Waiting for shop' : order.status}
               </Badge>
             </div>
           </div>
 
-          <div className="rounded-2xl border-2 border-dashed border-brand/50 bg-brand-soft px-6 py-4 text-center">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-brand-soft-fg">
-              Pickup Verification Code
-            </div>
+          {order.status === OrderStatus.PENDING ? (
             <div
-              data-testid="pickup-code"
-              className="mt-1 font-mono text-3xl font-extrabold tracking-widest text-fg"
+              data-testid="pickup-code-pending"
+              className="rounded-2xl border border-amber-300/70 bg-amber-50 px-5 py-4 text-center dark:border-amber-500/30 dark:bg-amber-500/10"
             >
-              {order.pickupCode}
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                Waiting for shop
+              </div>
+              <p className="mt-1 max-w-[230px] text-xs text-amber-800 dark:text-amber-300">
+                Your 6-digit pickup OTP will appear here as soon as the shop accepts your order.
+              </p>
             </div>
-          </div>
+          ) : order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REJECTED ? (
+            <div className="rounded-2xl border border-rose-300/70 bg-rose-50 px-5 py-4 text-center dark:border-rose-500/30 dark:bg-rose-500/10">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-rose-800 dark:text-rose-200">
+                {order.status === OrderStatus.REJECTED ? 'Order Rejected' : 'Order Cancelled'}
+              </div>
+              {order.rejectionReason && (
+                <p className="mt-1 max-w-[240px] text-xs text-rose-700 dark:text-rose-300">
+                  Reason: {order.rejectionReason}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-2xl border-2 border-dashed border-brand/50 bg-brand-soft px-6 py-4 text-center">
+              <div className="text-[11px] font-bold uppercase tracking-widest text-brand-soft-fg">
+                Pickup Verification OTP
+              </div>
+              <div
+                data-testid="pickup-code"
+                className="mt-1 inline-block whitespace-nowrap font-mono text-3xl font-black tracking-[0.28em] text-fg tabular-nums"
+              >
+                {order.pickupCode}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(order.pickupCode);
+                  setCopiedOtp(true);
+                  setTimeout(() => setCopiedOtp(false), 2000);
+                }}
+                className="mt-2 inline-flex items-center rounded-lg border border-brand/30 bg-surface px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-surface-muted"
+              >
+                {copiedOtp ? 'OTP Copied!' : 'Copy OTP'}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="mt-6 grid gap-4 rounded-2xl border border-border bg-surface-muted p-4 sm:grid-cols-2">
@@ -155,9 +259,16 @@ function OrderConfirmationContent() {
             <ClockIcon className="mt-0.5 h-4 w-4 text-brand" />
             <div>
               <div className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
-                Pickup Window
+                {order.scheduleMode === ScheduleMode.PICKUP_AT
+                  ? 'Pickup At Schedule'
+                  : 'Ready By Schedule'}
               </div>
               <div className="text-sm font-bold text-fg">{order.pickupWindowLabel}</div>
+              {order.confirmedTime && (
+                <div className="text-xs text-emerald-600 dark:text-emerald-400">
+                  Merchant Confirmed: {new Date(order.confirmedTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -165,15 +276,71 @@ function OrderConfirmationContent() {
             <MapPinIcon className="mt-0.5 h-4 w-4 text-brand" />
             <div>
               <div className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
-                Pickup Location
+                Payment & Pickup Location
               </div>
-              <div className="text-sm font-semibold text-fg">{order.shopAddress}</div>
+              <div className="text-sm font-semibold text-fg">
+                {order.paymentMethod === PaymentMethod.UPI_DEMO
+                  ? `UPI Demo (${order.paymentStatus ?? PaymentStatus.DEMO_PENDING})`
+                  : 'Cash at Shop'}
+              </div>
+              <div className="text-xs text-fg-secondary">{order.shopAddress}</div>
               {order.pickupInstructions && (
                 <div className="text-xs text-fg-secondary">{order.pickupInstructions}</div>
               )}
             </div>
           </div>
         </div>
+
+          {order.status === OrderStatus.REJECTED && order.rejectionReason && (
+            <div
+              data-testid="confirmation-rejection-reason"
+              className="mt-5 rounded-2xl border border-rose-300 bg-rose-50 p-4 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200"
+            >
+              <strong>Rejection reason from shop:</strong> {order.rejectionReason}
+            </div>
+          )}
+
+        {order.paymentMethod === PaymentMethod.UPI_DEMO &&
+          order.status !== OrderStatus.CANCELLED &&
+          order.status !== OrderStatus.REJECTED && (
+            <div
+              data-testid="upi-demo-panel"
+              className="mt-5 space-y-2 rounded-2xl border border-brand/30 bg-brand-soft/40 p-4 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-fg">
+                  UPI Demo Payment · {order.paymentStatus ?? PaymentStatus.DEMO_PENDING}
+                </div>
+                <Badge variant="warning">DEMO / SIMULATED</Badge>
+              </div>
+              <p className="text-fg-secondary">
+                {order.paymentSimulatedNotice ||
+                  'Portfolio UPI simulation only — zero real money or UPI PINs processed.'}
+              </p>
+              {(order.paymentStatus === PaymentStatus.DEMO_PENDING ||
+                order.paymentStatus === PaymentStatus.DEMO_FAILED) && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    disabled={busyAction}
+                    data-testid="simulate-upi-approve-btn"
+                    onClick={() => void handleDemoPayment('APPROVE')}
+                  >
+                    Simulate UPI Payment Success (Demo)
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busyAction}
+                    data-testid="simulate-upi-fail-btn"
+                    onClick={() => void handleDemoPayment('FAIL')}
+                  >
+                    Simulate Payment Failure (Demo)
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
         <div className="mt-6">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
@@ -206,13 +373,21 @@ function OrderConfirmationContent() {
             {order.items.map((item) => (
               <li
                 key={item.id}
-                className="flex items-center justify-between py-2.5 text-sm"
+                className="flex items-center justify-between gap-2 py-2.5 text-sm"
               >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-fg">
+                    {item.quantity} × {item.customText?.trim() || item.productNameSnapshot}
+                  </span>
+                  {item.itemKind === OrderItemKind.CUSTOM_TEXT && (
+                    <Badge variant="warning">Price to be confirmed by shop</Badge>
+                  )}
+                </div>
                 <span className="font-semibold text-fg">
-                  {item.quantity} × {item.productNameSnapshot}
-                </span>
-                <span className="font-semibold text-fg">
-                  {formatPriceMinor(item.unitPriceMinor * item.quantity)}
+                  {item.unitPriceMinor === 0 &&
+                  item.itemKind === OrderItemKind.CUSTOM_TEXT
+                    ? 'Shop to confirm'
+                    : formatPriceMinor(item.unitPriceMinor * item.quantity)}
                 </span>
               </li>
             ))}
@@ -225,9 +400,12 @@ function OrderConfirmationContent() {
           )}
 
           <div className="mt-4 flex items-center justify-between border-t border-border pt-4">
-            <span className="text-sm font-semibold text-fg-secondary">Server-Verified Total</span>
+            <span className="text-sm font-semibold text-fg-secondary">Order Total</span>
             <span className="text-xl font-extrabold text-fg">
-              {formatPriceMinor(order.totalMinor)}
+              {order.totalMinor === 0 &&
+              order.items.some((i) => i.itemKind === OrderItemKind.CUSTOM_TEXT)
+                ? 'To be confirmed by shop'
+                : formatPriceMinor(order.totalMinor)}
             </span>
           </div>
         </div>
@@ -252,10 +430,64 @@ function OrderConfirmationContent() {
               </Button>
             )}
         </div>
-        <Link href="/customer">
-          <Button variant="secondary">Browse More Shops</Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {authToken && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setSupportOpen(true)}
+              data-testid="order-help-btn"
+            >
+              Need Help?
+            </Button>
+          )}
+          <Link href="/customer">
+            <Button variant="secondary">Browse More Shops</Button>
+          </Link>
+        </div>
       </div>
+
+      {supportNotice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+          {supportNotice}
+        </div>
+      )}
+
+      <Dialog
+        open={supportOpen}
+        onClose={() => setSupportOpen(false)}
+        title="Contact Quick Pick Support"
+        subtitle={`Order ${order.orderNumber}`}
+      >
+        <form onSubmit={(e) => void handleSubmitSupport(e)} className="space-y-3">
+          <input
+            type="text"
+            required
+            minLength={4}
+            value={supportSubject}
+            onChange={(e) => setSupportSubject(e.target.value)}
+            placeholder="Subject (e.g. Pickup time clarification)"
+            className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-brand"
+          />
+          <textarea
+            rows={3}
+            required
+            minLength={6}
+            value={supportMessage}
+            onChange={(e) => setSupportMessage(e.target.value)}
+            placeholder="Describe your question or issue for the Quick Pick Admin team..."
+            className="w-full rounded-xl border border-border bg-surface p-3 text-sm text-fg outline-none focus:border-brand"
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setSupportOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={busyAction}>
+              {busyAction ? 'Sending...' : 'Submit Ticket'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       <Dialog
         open={confirmCancel}

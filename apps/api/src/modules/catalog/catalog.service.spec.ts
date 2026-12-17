@@ -87,4 +87,120 @@ describe('CatalogService', () => {
       catalogService.updateProduct('prod-rej', 'owner-1', { isAvailable: true }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('excludes unavailable items and non-word substring matches (e.g. waterproof) in suggestions', async () => {
+    mockPrisma.product.findMany.mockResolvedValue([
+      {
+        id: 'prod-bandage',
+        shopId: 'shop-1',
+        name: 'Waterproof Adhesive Bandage Strips',
+        category: 'First Aid',
+        description: 'Sterile adhesive bandages',
+        priceMinor: 8500,
+        currency: 'INR',
+        stockCount: 15,
+        isAvailable: true,
+        unitLabel: '20 strips',
+        badge: null,
+        imageUrl: null,
+        moderationStatus: ProductModerationStatus.APPROVED,
+        shop: {
+          id: 'shop-1',
+          name: 'VitalCare Corner Pharmacy',
+          neighborhood: 'Bandra West',
+          cityId: 'mumbai',
+          isOpen: true,
+          latitude: 19.06,
+          longitude: 72.83,
+        },
+      },
+      {
+        id: 'prod-oil',
+        shopId: 'shop-2',
+        name: 'Sunlit Cooking Oil',
+        category: 'Grocery',
+        description: 'Refined sunflower oil',
+        priceMinor: 16500,
+        currency: 'INR',
+        stockCount: 10,
+        isAvailable: true,
+        unitLabel: '1 L bottle',
+        badge: null,
+        imageUrl: null,
+        moderationStatus: ProductModerationStatus.APPROVED,
+        shop: {
+          id: 'shop-2',
+          name: 'Balaji Kirana',
+          neighborhood: 'Balaji Nagar',
+          cityId: 'vizianagaram',
+          isOpen: true,
+          latitude: 18.1,
+          longitude: 83.39,
+        },
+      },
+      {
+        id: 'prod-water-off',
+        shopId: 'shop-2',
+        name: 'Drinking Water Bottle (1 L)',
+        category: 'Beverages',
+        description: 'Mineral water',
+        priceMinor: 2000,
+        currency: 'INR',
+        stockCount: 0,
+        isAvailable: false,
+        unitLabel: '1 bottle',
+        badge: null,
+        imageUrl: null,
+        moderationStatus: ProductModerationStatus.APPROVED,
+        shop: {
+          id: 'shop-2',
+          name: 'Balaji Kirana',
+          neighborhood: 'Balaji Nagar',
+          cityId: 'vizianagaram',
+          isOpen: true,
+          latitude: 18.1,
+          longitude: 83.39,
+        },
+      },
+      {
+        id: 'prod-water-ok',
+        shopId: 'shop-2',
+        name: 'Packaged Drinking Water Bottle (1 L)',
+        category: 'Beverages',
+        description: 'Chilled drinking water bottle',
+        priceMinor: 2000,
+        currency: 'INR',
+        stockCount: 25,
+        isAvailable: true,
+        unitLabel: '1 bottle',
+        badge: null,
+        imageUrl: null,
+        moderationStatus: ProductModerationStatus.APPROVED,
+        shop: {
+          id: 'shop-2',
+          name: 'Balaji Kirana',
+          neighborhood: 'Balaji Nagar',
+          cityId: 'vizianagaram',
+          isOpen: true,
+          latitude: 18.1,
+          longitude: 83.39,
+        },
+      },
+    ]);
+
+    const res = await catalogService.suggestProducts({
+      q: '2 water bottles',
+      cityId: 'vizianagaram',
+    });
+
+    expect(res.map((r) => r.product.id)).toEqual(['prod-water-ok']);
+    expect(mockPrisma.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          isAvailable: true,
+          stockCount: { gt: 0 },
+        }),
+      }),
+    );
+  });
 });

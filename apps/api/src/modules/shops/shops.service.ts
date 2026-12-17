@@ -308,6 +308,11 @@ export class ShopsService {
     if (existing.ownerId !== ownerId) {
       throw new ForbiddenException('You do not own this shop.');
     }
+    if (existing.status !== ShopStatus.APPROVED) {
+      throw new ForbiddenException(
+        'Your shop must be approved by an administrator before opening or accepting pre-orders.',
+      );
+    }
 
     const updated = await this.prisma.shop.update({
       where: { id: shopId },

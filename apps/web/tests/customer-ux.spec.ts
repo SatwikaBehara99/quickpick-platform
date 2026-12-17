@@ -74,6 +74,12 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
     await expect(
       page.getByText('Tell us what you need. Discover nearby shops and order for pickup.'),
     ).toBeVisible();
+    await expect(page.getByTestId('city-select')).toHaveValue('vizianagaram');
+    await expect(page.getByTestId('shop-card-shop-vzm-kanaka-tiffins')).toBeVisible();
+    await expect(page.getByText('Merchant Portal')).toHaveCount(0);
+    await expect(page.getByText('Admin Console')).toHaveCount(0);
+
+    await page.getByTestId('city-select').selectOption('bengaluru');
     await expect(page.getByTestId('shop-card-shop-hearth-crumb')).toBeVisible();
     await assertNoHorizontalOverflow(page, 'desktop landing light');
 
@@ -125,6 +131,11 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
       'Item: mirapakaya bajjis',
     );
     await expect(page.getByTestId('search-intent-preview')).toContainText('Qty: 4');
+    await expect(page.getByTestId('shop-card-shop-ganesh-sweets')).toBeVisible();
+
+    await page.getByTestId('natural-search-input').fill('I need 4 dragonfruit tarts.');
+    await page.getByTestId('natural-search-submit').click();
+    await expect(page.getByTestId('search-intent-preview')).toContainText('Qty: 4');
     await expect(page.getByText('No matching nearby shops')).toBeVisible();
 
     await page.getByRole('button', { name: 'Browse all nearby shops' }).click();
@@ -151,7 +162,7 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
     await page.getByTestId('shop-card-shop-hearth-crumb').click();
     await page.waitForURL('**/customer/shops/shop-hearth-crumb');
     await expect(
-      page.getByRole('heading', { name: 'Hearth & Crumb Bakehouse' }),
+      page.getByRole('heading', { name: 'Hearth & Crumb Bakehouse', exact: true }),
     ).toBeVisible();
     await expect(page.getByText('Country Sourdough Boule')).toBeVisible();
 
@@ -192,16 +203,17 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
     await page.getByLabel('Password').fill('QuickPick@2026');
     await page.getByTestId('auth-submit-btn').click();
 
-    await expect(page.getByText('Aarav Demo Customer')).toBeVisible();
+    await expect(page.getByTestId('header-profile-btn')).toBeVisible();
+    await expect(page.getByTestId('header-signout-btn')).toBeVisible();
 
     // Place real order in PostgreSQL
     await page.getByTestId('checkout-submit-btn').click();
     await page.waitForURL('**/customer/orders/confirmation?orderId=*');
 
-    await expect(page.getByText('Pre-Order Confirmed')).toBeVisible();
+    await expect(page.getByText('Order Sent — Waiting for Shop')).toBeVisible();
     const orderNumberText = (await page.getByTestId('order-number').innerText()).trim();
     expect(orderNumberText).toContain('QP-');
-    await expect(page.getByTestId('pickup-code')).toHaveText(/^\d{6}$/);
+    await expect(page.getByTestId('pickup-code-pending')).toContainText('Waiting for shop');
 
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'confirmation-light.png'),

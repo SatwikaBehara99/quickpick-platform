@@ -52,11 +52,15 @@ export default function MerchantOrdersScreen() {
     });
   }, [orders, searchQuery, statusFilter]);
 
-  const handleTransition = async (orderId: string, nextStatus: OrderStatus) => {
+  const handleTransition = async (
+    orderId: string,
+    nextStatus: OrderStatus,
+    rejectionReason?: string,
+  ) => {
     setActionError(null);
     setBusyOrderId(orderId);
     try {
-      await changeOrderStatus(orderId, nextStatus);
+      await changeOrderStatus(orderId, nextStatus, rejectionReason);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to update order status.');
     } finally {
@@ -155,7 +159,7 @@ export default function MerchantOrdersScreen() {
               order={order}
               busy={busyOrderId === order.id}
               onPressDetail={() => router.push(`/(merchant)/order/${order.id}`)}
-              onTransition={(id, next) => void handleTransition(id, next)}
+              onTransition={(id, next, reason) => void handleTransition(id, next, reason)}
               onGoToVerify={() => router.push('/(merchant)/verify')}
             />
           ))

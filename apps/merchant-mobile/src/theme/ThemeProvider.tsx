@@ -8,6 +8,8 @@ export interface MerchantPalette {
   surface: string;
   surfaceMuted: string;
   elevated: string;
+  headerBg: string;
+  headerBorder: string;
   border: string;
   borderStrong: string;
   fg: string;
@@ -17,6 +19,7 @@ export interface MerchantPalette {
   brandHover: string;
   brandSoft: string;
   brandSoftFg: string;
+  accentPink: string;
   successBg: string;
   successFg: string;
   warningBg: string;
@@ -31,15 +34,18 @@ const LIGHT_PALETTE: MerchantPalette = {
   surface: '#FFFFFF',
   surfaceMuted: '#F1F5F9',
   elevated: '#FFFFFF',
+  headerBg: '#0F172A',
+  headerBorder: '#1E293B',
   border: '#E2E8F0',
   borderStrong: '#CBD5E1',
   fg: '#0F172A',
   fgSecondary: '#334155',
   fgMuted: '#64748B',
-  brand: '#059669',
-  brandHover: '#047857',
-  brandSoft: '#ECFDF5',
-  brandSoftFg: '#065F46',
+  brand: '#2563EB',
+  brandHover: '#1D4ED8',
+  brandSoft: '#EFF6FF',
+  brandSoftFg: '#1E40AF',
+  accentPink: '#EC4899',
   successBg: '#ECFDF5',
   successFg: '#065F46',
   warningBg: '#FFFBEB',
@@ -50,26 +56,29 @@ const LIGHT_PALETTE: MerchantPalette = {
 };
 
 const DARK_PALETTE: MerchantPalette = {
-  canvas: '#090D12',
-  surface: '#111820',
-  surfaceMuted: '#19222D',
-  elevated: '#141D26',
-  border: '#232F3E',
+  canvas: '#0B1120',
+  surface: '#111827',
+  surfaceMuted: '#1E293B',
+  elevated: '#172033',
+  headerBg: '#070B14',
+  headerBorder: '#1E293B',
+  border: '#1E293B',
   borderStrong: '#334155',
   fg: '#F8FAFC',
   fgSecondary: '#CBD5E1',
   fgMuted: '#94A3B8',
-  brand: '#10B981',
-  brandHover: '#34D399',
-  brandSoft: 'rgba(16, 185, 129, 0.16)',
-  brandSoftFg: '#6EE7B7',
+  brand: '#2563EB',
+  brandHover: '#3B82F6',
+  brandSoft: 'rgba(56, 189, 248, 0.16)',
+  brandSoftFg: '#7DD3FC',
+  accentPink: '#F472B6',
   successBg: 'rgba(16, 185, 129, 0.16)',
   successFg: '#6EE7B7',
   warningBg: 'rgba(245, 158, 11, 0.16)',
   warningFg: '#FCD34D',
   dangerBg: 'rgba(244, 63, 94, 0.16)',
   dangerFg: '#FDA4AF',
-  tabBarBg: '#0E141B',
+  tabBarBg: '#070B14',
 };
 
 const THEME_KEY = 'quickpick_merchant_mobile_theme';

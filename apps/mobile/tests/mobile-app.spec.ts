@@ -198,9 +198,10 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
     await page.getByTestId('mobile-auth-password').fill('QuickPick@2026');
     await page.getByTestId('mobile-auth-submit').click();
 
-    // 7. Back on Cart -> select Dark theme & pickup slot -> capture Cart Dark screenshot -> Submit Pay-at-Pickup order
-    await expect(page.getByTestId('mobile-checkout-submit')).toContainText('Confirm Pickup Order');
-    await page.getByTestId('mobile-slot-slot-1').click();
+    // 7. Back on Cart -> select Dark theme & pickup date/time -> capture Cart Dark screenshot -> Submit Pay-at-Pickup order
+    await expect(page.getByTestId('mobile-checkout-submit')).toContainText('Confirm Order');
+    await expect(page.getByTestId('mobile-custom-date-input')).toBeVisible();
+    await expect(page.getByTestId('mobile-custom-clock-input')).toBeVisible();
     await clickActiveThemeToggle(page);
     await page.waitForTimeout(250);
     await assertNoHorizontalOverflow(page, 'cart-390x844-dark');
@@ -211,7 +212,7 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
 
     await page.getByTestId('mobile-checkout-submit').click();
 
-    // 8. Verify cart cleared after checkout & Order Confirmation & 6-digit Pickup Verification Code (Light theme)
+    // 8. Verify cart cleared after checkout & Order shows Waiting for shop (no OTP before acceptance)
     await expect(page.getByTestId('mobile-order-confirmation-card')).toBeVisible();
     const persistedAfterCheckout = await page.evaluate(() =>
       localStorage.getItem('quickpick_mobile_cart_v1'),
@@ -219,8 +220,9 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
     expect(persistedAfterCheckout).toBeNull();
     const orderNumber = (await page.getByTestId('mobile-order-number').innerText()).trim();
     expect(orderNumber).toMatch(/^QP-/);
-    const pickupCode = (await page.getByTestId('mobile-pickup-code').innerText()).trim();
-    expect(pickupCode).toMatch(/^\d{6}$/);
+    await expect(page.getByTestId('mobile-order-waiting-notice')).toContainText(
+      'WAITING FOR SHOP',
+    );
 
     await clickActiveThemeToggle(page);
     await page.waitForTimeout(250);
@@ -246,7 +248,7 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
     // 10. Verify Profile details, Dark theme screenshot, and Logout
     await page.getByTestId('tab-profile').last().click();
     await expect(page.getByTestId('mobile-profile-card')).toBeVisible();
-    await expect(page.getByTestId('mobile-profile-name')).toContainText('Aarav');
+    await expect(page.getByTestId('mobile-profile-name-input')).toHaveValue(/Aarav/);
 
     await page.getByTestId('mobile-profile-theme-btn').click();
     await page.waitForTimeout(250);
@@ -362,5 +364,53 @@ test.describe('Quick Pick Customer Mobile App (Expo) QA', () => {
     expect(
       await page.evaluate(() => localStorage.getItem('quickpick_mobile_cart_v1')),
     ).toBeNull();
+  });
+
+  test('Floating Plus Shopping List -> live suggestions -> unmatched item -> Pickup At & Demo UPI checkout', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+
+    await expect(page.getByTestId('mobile-fab-shopping-list')).toBeVisible();
+    await page.getByTestId('mobile-fab-shopping-list').click();
+
+    await page.getByTestId('mobile-list-input').fill('mirchi');
+    await expect(page.getByTestId('mobile-list-suggestions')).toContainText('Mirapakaya Bajji');
+    await page
+      .getByTestId('mobile-list-suggestions')
+      .getByText('Mirapakaya Bajji')
+      .first()
+      .click();
+
+    await page.getByTestId('mobile-list-input').fill('1 Open Notebook Packet');
+    await page.getByTestId('mobile-list-add-btn').click();
+    await expect(page.getByText('Needs Merchant Confirmation')).toBeVisible();
+
+    await page.getByTestId('mobile-list-shop-search').fill('Ganesh Sweets');
+    await page.getByTestId('mobile-send-list-shop-ganesh-sweets').click();
+
+    await expect(page.getByTestId('mobile-schedule-pickup-at')).toBeVisible();
+    await page.getByTestId('mobile-schedule-pickup-at').click();
+    await page.getByTestId('mobile-pay-upi-demo').click();
+
+    await page.getByTestId('mobile-checkout-submit').click();
+    await page.getByTestId('mobile-auth-tab-otp').click();
+    await page.getByTestId('mobile-otp-identifier').fill('+919876543210');
+    await page.getByTestId('mobile-auth-submit').click();
+    await expect(page.getByTestId('mobile-demo-otp-code')).toBeVisible();
+    await page.getByTestId('mobile-auth-submit').click();
+
+    await expect(page.getByTestId('mobile-checkout-submit')).toBeVisible();
+    await page.getByTestId('mobile-checkout-submit').click();
+
+    await expect(page.getByTestId('mobile-order-confirmation-card')).toBeVisible();
+    await expect(page.getByTestId('mobile-upi-demo-box')).toBeVisible();
+    await page.getByTestId('mobile-upi-approve-btn').click();
+    await expect(page.getByTestId('mobile-upi-demo-box')).toContainText('DEMO_PAID');
+
+    await page.getByTestId('mobile-cancel-order-btn').click();
+    await page.getByTestId('mobile-confirm-cancel-btn').click();
+    await expect(page.getByTestId('mobile-order-inactive-notice')).toBeVisible();
   });
 });

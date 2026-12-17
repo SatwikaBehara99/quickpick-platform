@@ -59,7 +59,7 @@ export class GeminiIntentService {
   private client: GoogleGenAI | null = null;
   private cachedApiKey = '';
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(private readonly configService: ConfigService) { }
 
   getModelName(): string {
     return (
@@ -132,7 +132,7 @@ export class GeminiIntentService {
               productQuery: { type: Type.STRING, nullable: true },
               keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
               requestedItems: { type: Type.ARRAY, items: { type: Type.STRING } },
-              quantity: { type: Type.INTEGER, nullable: true },
+              quantity: { type: Type.NUMBER, nullable: true },
               unit: { type: Type.STRING, nullable: true },
               category: { type: Type.STRING, nullable: true },
               locationPreference: { type: Type.STRING, nullable: true },
@@ -245,16 +245,18 @@ export class GeminiIntentService {
     if (data.quantity !== null && data.quantity !== undefined) {
       if (
         typeof data.quantity !== 'number' ||
-        !Number.isInteger(data.quantity) ||
-        data.quantity < 1 ||
+        !Number.isFinite(data.quantity) ||
+        data.quantity <= 0 ||
         data.quantity > 1000
       ) {
         throw new GeminiUnavailableError(
           'invalid_response',
-          'Gemini quantity must be an integer between 1 and 1000.',
+          'Gemini quantity must be a positive number up to 1000.',
         );
       }
-      quantity = data.quantity;
+      quantity = Number.isInteger(data.quantity)
+        ? data.quantity
+        : Math.max(1, Math.round(data.quantity));
     }
 
     const unit =
@@ -283,22 +285,22 @@ export class GeminiIntentService {
 
     const parsedRadius =
       typeof data.radiusKm === 'number' &&
-      Number.isFinite(data.radiusKm) &&
-      data.radiusKm >= 1 &&
-      data.radiusKm <= 50
+        Number.isFinite(data.radiusKm) &&
+        data.radiusKm >= 1 &&
+        data.radiusKm <= 50
         ? Math.round(data.radiusKm * 10) / 10
         : null;
     const radiusKm = parsedRadius ?? extractRadiusKm(rawQuery.toLowerCase());
 
     const rawRequested = Array.isArray(data.requestedItems)
       ? Array.from(
-          new Set(
-            data.requestedItems
-              .filter((item): item is string => typeof item === 'string')
-              .map((item) => item.trim().toLowerCase())
-              .filter((item) => item.length > 0 && item.length <= 60),
-          ),
-        ).slice(0, 6)
+        new Set(
+          data.requestedItems
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim().toLowerCase())
+            .filter((item) => item.length > 0 && item.length <= 60),
+        ),
+      ).slice(0, 6)
       : [];
     const requestedItems =
       rawRequested.length >= 2

@@ -53,8 +53,13 @@ describe('AuthService', () => {
     await expect(
       authService.registerMerchant({
         email: 'dup@example.com',
+        phone: '+919848012345',
         password: 'Password123',
         fullName: 'Dup Merchant',
+        shopName: 'Dup Store',
+        shopCategory: 'Grocery',
+        shopAddress: '12 Main Road, Vizianagaram',
+        cityId: 'vizianagaram',
       }),
     ).rejects.toThrow(ConflictException);
   });

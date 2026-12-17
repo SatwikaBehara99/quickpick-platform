@@ -10,6 +10,7 @@ import {
   SmartSearchShopMatch,
 } from '@quickpick/shared-types';
 import { calculateHaversineDistanceKm } from '../../common/utils/geo.util';
+import { parseSingleShoppingListLine } from '@quickpick/validation';
 import { PrismaService } from '../../database/prisma.service';
 import {
   CityContextItem,
@@ -26,7 +27,7 @@ export class AiService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly geminiIntentService: GeminiIntentService,
-  ) {}
+  ) { }
 
   /** Extracts natural-language intent via Gemini (or safe deterministic fallback) and queries real PostgreSQL inventory. */
   async smartSearch(dto: SmartSearchDto): Promise<SmartSearchResponse> {
@@ -159,7 +160,14 @@ export class AiService {
       cities[0]?.longitude ??
       77.5946;
 
-    const queryPhrase = intent.productQuery.toLowerCase();
+    const parsedLine = parseSingleShoppingListLine(rawQuery);
+    const shopHintLower = parsedLine?.shopHint?.trim().toLowerCase() || null;
+    const effectiveProductPhrase =
+      shopHintLower && parsedLine?.normalizedName
+        ? parsedLine.normalizedName.toLowerCase()
+        : intent.productQuery.toLowerCase();
+
+    const queryPhrase = effectiveProductPhrase;
     const tokens = Array.from(
       new Set([
         ...intent.keywords.map((k) => k.toLowerCase()),
@@ -285,14 +293,21 @@ export class AiService {
       }
 
       const shopText = `${shop.name} ${shop.tagline} ${shop.category} ${shop.neighborhood}`.toLowerCase();
+      if (shopHintLower && !shop.name.toLowerCase().includes(shopHintLower)) {
+        continue;
+      }
       const shopPhraseHit = queryPhrase ? shopText.includes(queryPhrase) : false;
       const shopTokenHits = tokens.filter((t) => shopText.includes(t));
 
       const hasMatch = isMultiProductQuery
         ? missingItemTerms.length === 0 && matchedProducts.length > 0
-        : queryPhrase
-          ? matchedProducts.length > 0 || shopPhraseHit || shopTokenHits.length > 0
-          : categoryMatchesShop;
+        : shopHintLower
+          ? matchedProducts.length > 0 || shop.name.toLowerCase().includes(shopHintLower)
+          : queryPhrase
+            ? matchedProducts.length > 0 ||
+              shopPhraseHit ||
+              shop.name.toLowerCase().includes(queryPhrase)
+            : categoryMatchesShop;
 
       if (!hasMatch) continue;
 
@@ -385,6 +400,21 @@ export class AiService {
     };
   }
 
+  private tokenizeWords(text: string): string[] {
+    return text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .map((t) => {
+        if (t.length <= 3) return t;
+        if (t === 'loaves') return 'loaf';
+        if (t.endsWith('ies') && t.length > 4) return `${t.slice(0, -3)}y`;
+        if (t.endsWith('es') && /(ches|shes|sses|xes|zes)$/.test(t)) return t.slice(0, -2);
+        if (t.endsWith('s') && !t.endsWith('ss')) return t.slice(0, -1);
+        return t;
+      })
+      .filter((t) => t.length >= 2);
+  }
+
   private scoreProduct(
     product: ProductSummary,
     queryPhrase: string,
@@ -395,30 +425,59 @@ export class AiService {
     const nameLower = product.name.toLowerCase();
     const descLower = (product.description ?? '').toLowerCase();
     const prodCatLower = product.category.toLowerCase();
+    const nameWordSet = new Set(this.tokenizeWords(nameLower));
+    const haystackWordSet = new Set(
+      this.tokenizeWords(`${product.name} ${product.description ?? ''} ${product.category}`),
+    );
+    const normalizedQueryTokens = Array.from(
+      new Set(this.tokenizeWords(queryPhrase || tokens.join(' '))),
+    );
 
     let score = 0;
     const reasons: string[] = [];
 
-    if (queryPhrase && nameLower.includes(queryPhrase)) {
-      score += 60;
-      reasons.push(`Exact match "${product.name}"`);
-    } else if (queryPhrase && (descLower.includes(queryPhrase) || prodCatLower.includes(queryPhrase))) {
-      score += 32;
-      reasons.push(`Matches "${queryPhrase}"`);
-    }
+    const queryWords = this.tokenizeWords(queryPhrase || '');
+    const phraseBoundaryRegex =
+      queryPhrase && queryWords.length > 0
+        ? new RegExp(
+            `(?:^|[^a-z0-9])${queryPhrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`,
+            'i',
+          )
+        : null;
 
-    let tokenHits = 0;
-    for (const token of tokens) {
-      if (nameLower.includes(token)) {
-        score += 24;
-        tokenHits++;
-      } else if (prodCatLower.includes(token) || descLower.includes(token)) {
-        score += 12;
-        tokenHits++;
+    if (phraseBoundaryRegex && phraseBoundaryRegex.test(nameLower)) {
+      score += 75;
+      reasons.push(`Exact match "${product.name}"`);
+    } else if (
+      normalizedQueryTokens.length > 0 &&
+      normalizedQueryTokens.every((t) => haystackWordSet.has(t)) &&
+      normalizedQueryTokens.some((t) => nameWordSet.has(t))
+    ) {
+      let inNameCount = 0;
+      for (const t of normalizedQueryTokens) {
+        if (nameWordSet.has(t)) {
+          score += 28;
+          inNameCount++;
+        } else {
+          score += 12;
+        }
       }
-    }
-    if (tokenHits > 0 && reasons.length === 0) {
-      reasons.push(`Matched ${tokenHits} keyword${tokenHits === 1 ? '' : 's'}`);
+      if (inNameCount === normalizedQueryTokens.length) {
+        score += 30;
+      }
+      reasons.push(`Matches "${product.name}"`);
+    } else if (normalizedQueryTokens.length === 1) {
+      const onlyToken = normalizedQueryTokens[0];
+      if (nameWordSet.has(onlyToken)) {
+        score += 35;
+        reasons.push(`Matches "${product.name}"`);
+      } else if (
+        prodCatLower === queryPhrase ||
+        descLower.split(/[^a-z0-9]+/).includes(onlyToken)
+      ) {
+        score += 18;
+        reasons.push(`In ${product.category}`);
+      }
     }
 
     if (score > 0 && effectiveCategory && shopCategory.toLowerCase() === effectiveCategory.toLowerCase()) {
@@ -435,16 +494,16 @@ export class AiService {
     if (err instanceof GeminiUnavailableError) {
       switch (err.reason) {
         case 'missing_api_key':
-          return 'Gemini AI is not enabled on this server — showing deterministic Quick Pick smart search results.';
+          return 'Smart catalog search active — showing verified results from local store inventory.';
         case 'rate_limit':
-          return 'Gemini AI is temporarily busy (rate limit) — showing deterministic smart search results.';
+          return 'Smart catalog search active (AI rate limit) — showing live local inventory.';
         case 'timeout':
-          return 'Gemini AI took too long to respond — showing deterministic smart search results.';
+          return 'Smart catalog search active for faster results — showing live local inventory.';
         default:
-          return 'Gemini AI is temporarily unavailable — showing deterministic smart search results.';
+          return 'Smart catalog search active — showing live results from local store inventory.';
       }
     }
-    return 'Gemini AI is temporarily unavailable — showing deterministic smart search results.';
+    return 'Smart catalog search active — showing live results from local store inventory.';
   }
 
   private toProductSummary(p: {

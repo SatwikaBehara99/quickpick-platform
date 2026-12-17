@@ -19,10 +19,13 @@ const config: Config = {
         'fg-muted': 'var(--text-muted)',
         border: 'var(--border-subtle)',
         'border-strong': 'var(--border-strong)',
+        header: 'var(--header-bg)',
+        'header-border': 'var(--header-border)',
         brand: 'var(--accent-primary)',
         'brand-hover': 'var(--accent-primary-hover)',
         'brand-soft': 'var(--accent-soft)',
         'brand-soft-fg': 'var(--accent-soft-text)',
+        'accent-pink': 'var(--accent-pink)',
       },
       boxShadow: {
         soft: '0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08)',

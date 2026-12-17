@@ -14,6 +14,8 @@ export const MOBILE_CATEGORIES = [
   'Grocery',
   'Pharmacy',
   'Produce',
+  'Sweets & Snacks',
+  'Stationery & Daily Needs',
   'Specialty',
 ] as const;
 
@@ -43,8 +45,8 @@ export const ORDER_STATUS_META: Record<
   OrderStatus,
   { label: string; tone: 'warning' | 'brand' | 'success' | 'danger' }
 > = {
-  [OrderStatus.PENDING]: { label: 'Pending Shop Acceptance', tone: 'warning' },
-  [OrderStatus.CONFIRMED]: { label: 'Confirmed', tone: 'brand' },
+  [OrderStatus.PENDING]: { label: 'Waiting for shop', tone: 'warning' },
+  [OrderStatus.CONFIRMED]: { label: 'Accepted', tone: 'brand' },
   [OrderStatus.PREPARING]: { label: 'Preparing', tone: 'brand' },
   [OrderStatus.READY_FOR_PICKUP]: { label: 'Ready for Pickup', tone: 'success' },
   [OrderStatus.PICKED_UP]: { label: 'Picked Up', tone: 'success' },

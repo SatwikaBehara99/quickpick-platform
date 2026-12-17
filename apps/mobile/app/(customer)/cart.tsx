@@ -1,6 +1,7 @@
-import { UserRole } from '@quickpick/shared-types';
+import { PaymentMethod, UserRole } from '@quickpick/shared-types';
+import { buildKolkataDateTimeIso } from '@quickpick/validation';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -18,8 +19,42 @@ import {
   MobileErrorBanner,
 } from '../../src/components/MobileUI';
 import { useMobileApp } from '../../src/context/MobileAppProvider';
-import { formatPriceMinor, MOBILE_PICKUP_SLOTS } from '../../src/lib/format';
+import { formatPriceMinor } from '../../src/lib/format';
 import { useMobileTheme } from '../../src/theme/ThemeProvider';
+
+function toKolkataDateStr(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function toKolkataClockStr(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const hour = parts.find((p) => p.type === 'hour')?.value ?? '10';
+  const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  return `${hour}:${minute}`;
+}
+
+function getDefaultKolkataPickup(): { dateStr: string; clockStr: string } {
+  const target = new Date(Date.now() + 45 * 60 * 1000);
+  const dateStr = toKolkataDateStr(target);
+  const clockStr = toKolkataClockStr(target);
+  const [hStr, mStr] = clockStr.split(':');
+  const minsOfDay = Number(hStr) * 60 + Number(mStr);
+  if (minsOfDay >= 20 * 60 + 30 || minsOfDay < 8 * 60) {
+    const tomorrow = new Date(Date.now() + (minsOfDay >= 20 * 60 + 30 ? 24 * 60 * 60 * 1000 : 0));
+    return { dateStr: toKolkataDateStr(tomorrow), clockStr: '10:00' };
+  }
+  return { dateStr, clockStr };
+}
 
 export default function MobileCartScreen() {
   const router = useRouter();
@@ -27,11 +62,15 @@ export default function MobileCartScreen() {
   const {
     authUser,
     cartItems,
+    customCartItems,
+    removeCustomCartItem,
     cartSubtotalMinor,
     updateItemQuantity,
     clearCart,
-    selectedPickupSlot,
-    selectPickupSlotById,
+    requestedTimeIso,
+    setRequestedTimeIso,
+    paymentMethod,
+    setPaymentMethod,
     pickupNotes,
     setPickupNotes,
     submitPreOrder,
@@ -39,8 +78,57 @@ export default function MobileCartScreen() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const didInitScheduleRef = React.useRef(false);
+  const [customDateStr, setCustomDateStr] = useState(() => getDefaultKolkataPickup().dateStr);
+  const [customClockText, setCustomClockText] = useState(() => getDefaultKolkataPickup().clockStr);
 
-  const activeShop = cartItems[0]?.shop ?? null;
+  const activeShop = cartItems[0]?.shop ?? customCartItems[0]?.shop ?? null;
+  const hasAnyItems = cartItems.length > 0 || customCartItems.length > 0;
+
+  useEffect(() => {
+    if (!hasAnyItems) {
+      didInitScheduleRef.current = false;
+      return;
+    }
+    if (!didInitScheduleRef.current) {
+      didInitScheduleRef.current = true;
+      if (requestedTimeIso) {
+        const parsed = new Date(requestedTimeIso);
+        if (!Number.isNaN(parsed.getTime()) && parsed.getTime() >= Date.now() + 5 * 60 * 1000) {
+          setCustomDateStr(toKolkataDateStr(parsed));
+          setCustomClockText(toKolkataClockStr(parsed));
+          return;
+        }
+      }
+      const defaults = getDefaultKolkataPickup();
+      setCustomDateStr(defaults.dateStr);
+      setCustomClockText(defaults.clockStr);
+      const iso = buildKolkataDateTimeIso(defaults.dateStr, defaults.clockStr);
+      if (iso) setRequestedTimeIso(iso);
+    }
+  }, [hasAnyItems, requestedTimeIso, setRequestedTimeIso]);
+
+  const applyPickupDateTime = (nextDate: string, nextClock: string): string | null => {
+    setCustomDateStr(nextDate);
+    setCustomClockText(nextClock);
+    const trimmed = nextClock.trim();
+    if (!trimmed || !/^([01]?\d|2[0-3]):([0-5]\d)$/.test(trimmed)) {
+      setRequestedTimeIso(null);
+      return null;
+    }
+    const iso = buildKolkataDateTimeIso(nextDate, nextClock);
+    if (!iso) {
+      setRequestedTimeIso(null);
+      return null;
+    }
+    const ms = Date.parse(iso);
+    if (ms < Date.now() + 5 * 60 * 1000) {
+      setRequestedTimeIso(null);
+      return null;
+    }
+    setRequestedTimeIso(iso);
+    return iso;
+  };
 
   const handleCheckout = async () => {
     setError(null);
@@ -49,6 +137,11 @@ export default function MobileCartScreen() {
         pathname: '/(customer)/auth',
         params: { redirectTo: '/(customer)/cart' },
       });
+      return;
+    }
+    const verifiedIso = applyPickupDateTime(customDateStr, customClockText);
+    if (!verifiedIso) {
+      setError('Please enter a valid future pickup date (YYYY-MM-DD) and time (e.g. 17:30).');
       return;
     }
     setSubmitting(true);
@@ -67,11 +160,11 @@ export default function MobileCartScreen() {
       <AppHeader title="Your Pickup Cart" />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {cartItems.length === 0 ? (
+        {!hasAnyItems ? (
           <MobileEmptyState
             testID="mobile-cart-empty"
             title="Your pickup cart is empty"
-            description="Browse nearby shops and add fresh items to reserve for express pickup."
+            description="Browse nearby shops or use your + Shopping List to reserve items for pickup."
             actionLabel="Discover Shops"
             onAction={() => router.push('/(customer)')}
           />
@@ -95,16 +188,25 @@ export default function MobileCartScreen() {
             {/* Cart Items */}
             <MobileCard style={{ gap: 12 }}>
               <Text style={[styles.sectionTitle, { color: colors.fg }]}>Order Items</Text>
-              {cartItems.map(({ product, quantity }) => (
+              {cartItems.map(({ product, quantity, requestedLabel }) => (
                 <View
                   key={product.id}
                   testID={`mobile-cart-item-${product.id}`}
                   style={[styles.itemRow, { borderBottomColor: colors.border }]}
                 >
                   <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={[styles.itemName, { color: colors.fg }]}>{product.name}</Text>
+                    <Text style={[styles.itemName, { color: colors.fg }]}>
+                      {requestedLabel ?? product.name}
+                    </Text>
+                    {requestedLabel &&
+                      requestedLabel.toLowerCase() !== product.name.toLowerCase() && (
+                        <Text style={[styles.itemPrice, { color: colors.brandSoftFg }]}>
+                          Catalog unit price: {product.name}
+                        </Text>
+                      )}
                     <Text style={[styles.itemPrice, { color: colors.fgMuted }]}>
-                      {formatPriceMinor(product.priceMinor, product.currency)} · Max{' '}
+                      {formatPriceMinor(product.priceMinor, product.currency)} each · Line total{' '}
+                      {formatPriceMinor(product.priceMinor * quantity, product.currency)} · Max{' '}
                       {product.stockCount} available
                     </Text>
                   </View>
@@ -139,41 +241,74 @@ export default function MobileCartScreen() {
                   </View>
                 </View>
               ))}
+
+              {customCartItems.map((custom) => (
+                <View
+                  key={custom.id}
+                  testID={`mobile-custom-cart-${custom.id}`}
+                  style={[styles.itemRow, { borderBottomColor: colors.border }]}
+                >
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={[styles.itemName, { color: colors.fg }]}>
+                      {custom.quantity} × {custom.customText}
+                    </Text>
+                    <MobileBadge label="Price to be confirmed by shop" tone="warning" />
+                  </View>
+                  <Pressable onPress={() => removeCustomCartItem(custom.id)}>
+                    <Text style={{ color: colors.dangerFg, fontWeight: '700', fontSize: 12 }}>
+                      Remove
+                    </Text>
+                  </Pressable>
+                </View>
+              ))}
             </MobileCard>
 
-            {/* Pickup Time Slot */}
+            {/* Simple Pickup Date & Time */}
             <MobileCard style={{ gap: 10 }}>
-              <Text style={[styles.sectionTitle, { color: colors.fg }]}>Pickup Window</Text>
-              <View style={{ gap: 8 }}>
-                {MOBILE_PICKUP_SLOTS.map((slot) => {
-                  const active = selectedPickupSlot.id === slot.id;
-                  return (
-                    <Pressable
-                      key={slot.id}
-                      testID={`mobile-slot-${slot.id}`}
-                      onPress={() => selectPickupSlotById(slot.id)}
-                      style={[
-                        styles.slotCard,
-                        {
-                          backgroundColor: active ? colors.brandSoft : colors.surfaceMuted,
-                          borderColor: active ? colors.brand : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.slotTitle,
-                          { color: active ? colors.brandSoftFg : colors.fg },
-                        ]}
-                      >
-                        {slot.label}
-                      </Text>
-                      <Text style={[styles.slotSub, { color: colors.fgMuted }]}>
-                        {slot.etaText}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+              <Text style={[styles.sectionTitle, { color: colors.fg }]}>
+                Choose Pickup Date &amp; Time
+              </Text>
+              <View style={styles.modeRow}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={[styles.noteLabel, { color: colors.fgSecondary }]}>
+                    Pickup Date (YYYY-MM-DD)
+                  </Text>
+                  <TextInput
+                    testID="mobile-custom-date-input"
+                    value={customDateStr}
+                    onChangeText={(text) => applyPickupDateTime(text, customClockText)}
+                    placeholder="2026-12-18"
+                    placeholderTextColor={colors.fgMuted}
+                    style={[
+                      styles.noteInput,
+                      {
+                        color: colors.fg,
+                        backgroundColor: colors.surfaceMuted,
+                        borderColor: requestedTimeIso ? colors.brand : colors.borderStrong,
+                      },
+                    ]}
+                  />
+                </View>
+                <View style={{ width: 120, gap: 4 }}>
+                  <Text style={[styles.noteLabel, { color: colors.fgSecondary }]}>
+                    Time (HH:MM)
+                  </Text>
+                  <TextInput
+                    testID="mobile-custom-clock-input"
+                    value={customClockText}
+                    onChangeText={(text) => applyPickupDateTime(customDateStr, text)}
+                    placeholder="17:30"
+                    placeholderTextColor={colors.fgMuted}
+                    style={[
+                      styles.noteInput,
+                      {
+                        color: colors.fg,
+                        backgroundColor: colors.surfaceMuted,
+                        borderColor: requestedTimeIso ? colors.brand : colors.borderStrong,
+                      },
+                    ]}
+                  />
+                </View>
               </View>
 
               <Text style={[styles.noteLabel, { color: colors.fgSecondary }]}>
@@ -195,14 +330,72 @@ export default function MobileCartScreen() {
               />
             </MobileCard>
 
+            {/* Payment Method: Cash at Shop vs Simulated UPI */}
+            <MobileCard style={{ gap: 10 }}>
+              <Text style={[styles.sectionTitle, { color: colors.fg }]}>Payment Method</Text>
+              <Pressable
+                testID="mobile-pay-cash"
+                onPress={() => setPaymentMethod(PaymentMethod.CASH_AT_SHOP)}
+                style={[
+                  styles.slotCard,
+                  {
+                    backgroundColor:
+                      paymentMethod === PaymentMethod.CASH_AT_SHOP
+                        ? colors.brandSoft
+                        : colors.surfaceMuted,
+                    borderColor:
+                      paymentMethod === PaymentMethod.CASH_AT_SHOP ? colors.brand : colors.border,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.slotTitle, { color: colors.fg }]}>
+                    Cash at Shop / Pay at Pickup
+                  </Text>
+                  <Text style={[styles.slotSub, { color: colors.fgMuted }]}>
+                    Pay directly at shop counter
+                  </Text>
+                </View>
+              </Pressable>
+
+              <Pressable
+                testID="mobile-pay-upi-demo"
+                onPress={() => setPaymentMethod(PaymentMethod.UPI_DEMO)}
+                style={[
+                  styles.slotCard,
+                  {
+                    backgroundColor:
+                      paymentMethod === PaymentMethod.UPI_DEMO
+                        ? colors.brandSoft
+                        : colors.surfaceMuted,
+                    borderColor:
+                      paymentMethod === PaymentMethod.UPI_DEMO ? colors.brand : colors.border,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.slotTitle, { color: colors.fg }]}>
+                    UPI Demo Payment (DEMO / SIMULATED)
+                  </Text>
+                  <Text style={[styles.slotSub, { color: colors.fgMuted }]}>
+                    Portfolio simulation only — zero real money or UPI PINs
+                  </Text>
+                </View>
+              </Pressable>
+            </MobileCard>
+
             {/* Summary & Pay-at-Pickup Notice */}
             <MobileCard style={{ gap: 10 }}>
               <View style={styles.rowBetween}>
                 <Text style={[styles.summaryLabel, { color: colors.fgSecondary }]}>
-                  Pickup Reservation Total
+                  {cartItems.length > 0 && customCartItems.length > 0
+                    ? 'Catalog Subtotal (+ shop confirmation)'
+                    : 'Order Total'}
                 </Text>
                 <Text testID="mobile-cart-total" style={[styles.summaryTotal, { color: colors.fg }]}>
-                  {formatPriceMinor(cartSubtotalMinor)}
+                  {cartItems.length === 0 && customCartItems.length > 0
+                    ? 'To be confirmed by shop'
+                    : formatPriceMinor(cartSubtotalMinor)}
                 </Text>
               </View>
               <View style={styles.rowBetween}>
@@ -233,10 +426,12 @@ export default function MobileCartScreen() {
                   testID="mobile-checkout-submit"
                   label={
                     !authUser
-                      ? 'Sign In to Place Pre-Order'
+                      ? 'Sign In to Place Order'
                       : submitting
-                        ? 'Confirming Reservation...'
-                        : `Confirm Pickup Order (${formatPriceMinor(cartSubtotalMinor)})`
+                        ? 'Sending Order...'
+                        : cartItems.length === 0 && customCartItems.length > 0
+                          ? 'Confirm Order (Price Confirmed by Shop)'
+                          : `Confirm Order (${formatPriceMinor(cartSubtotalMinor)})`
                   }
                   loading={submitting}
                   onPress={() => void handleCheckout()}
@@ -304,4 +499,6 @@ const styles = StyleSheet.create({
   summaryFree: { fontSize: 13, fontWeight: '700' },
   payNotice: { borderWidth: 1, borderRadius: 10, padding: 10 },
   payNoticeText: { fontSize: 12, fontWeight: '600', lineHeight: 17 },
+  modeRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  modeCard: { flex: 1, borderWidth: 1, borderRadius: 12, padding: 10, gap: 2 },
 });

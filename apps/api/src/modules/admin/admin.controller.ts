@@ -19,9 +19,13 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { AdminService } from './admin.service';
 import {
   AdminOrdersQueryDto,
+  AdminPaginationQueryDto,
+  AdminPaymentsQueryDto,
   AdminProductsQueryDto,
   AdminShopsQueryDto,
+  AdminSupportTicketsQueryDto,
   AdminUsersQueryDto,
+  UpdateSupportTicketDto,
 } from './dto/admin-query.dto';
 import { ModerateProductDto } from './dto/moderate-product.dto';
 import { UpdateShopStatusDto } from './dto/update-shop-status.dto';
@@ -63,9 +67,10 @@ export class AdminController {
   @ApiOperation({ summary: 'Approve, reject, suspend, or reactivate a shop' })
   updateShopStatus(
     @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
     @Body() dto: UpdateShopStatusDto,
   ) {
-    return this.adminService.updateShopStatus(id, dto);
+    return this.adminService.updateShopStatus(id, dto, admin.userId);
   }
 
   @Get('users')
@@ -106,8 +111,37 @@ export class AdminController {
   @ApiOperation({ summary: 'Approve, reject, enable, or disable a product' })
   moderateProduct(
     @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
     @Body() dto: ModerateProductDto,
   ) {
-    return this.adminService.moderateProduct(id, dto);
+    return this.adminService.moderateProduct(id, dto, admin.userId);
+  }
+
+  @Get('payments')
+  @ApiOperation({ summary: 'List order payment records clearly marking simulated UPI vs Cash at Shop' })
+  listPayments(@Query() query: AdminPaymentsQueryDto) {
+    return this.adminService.listPayments(query);
+  }
+
+  @Get('activity')
+  @ApiOperation({ summary: 'List platform activity and audit log records' })
+  listActivityLogs(@Query() query: AdminPaginationQueryDto) {
+    return this.adminService.listActivityLogs(query);
+  }
+
+  @Get('support-tickets')
+  @ApiOperation({ summary: 'List customer and merchant support tickets' })
+  listSupportTickets(@Query() query: AdminSupportTicketsQueryDto) {
+    return this.adminService.listSupportTickets(query);
+  }
+
+  @Patch('support-tickets/:id')
+  @ApiOperation({ summary: 'Update support ticket resolution status and admin notes' })
+  updateSupportTicket(
+    @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Body() dto: UpdateSupportTicketDto,
+  ) {
+    return this.adminService.updateSupportTicket(id, admin.userId, dto);
   }
 }

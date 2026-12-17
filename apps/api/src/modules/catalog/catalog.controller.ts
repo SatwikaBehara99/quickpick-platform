@@ -33,6 +33,30 @@ export class CatalogController {
     return this.catalogService.listCategories();
   }
 
+  @Get('products/suggestions')
+  @ApiOperation({ summary: 'Get live catalog suggestions matching partial text and local aliases' })
+  suggestProducts(
+    @Query('q') q = '',
+    @Query('cityId') cityId?: string,
+    @Query('shopId') shopId?: string,
+    @Query('lat') latRaw?: string,
+    @Query('lng') lngRaw?: string,
+    @Query('radiusKm') radiusRaw?: string,
+  ) {
+    const lat = latRaw !== undefined && latRaw !== '' ? Number(latRaw) : undefined;
+    const lng = lngRaw !== undefined && lngRaw !== '' ? Number(lngRaw) : undefined;
+    const radiusKm =
+      radiusRaw !== undefined && radiusRaw !== '' ? Number(radiusRaw) : undefined;
+    return this.catalogService.suggestProducts({
+      q,
+      cityId,
+      shopId,
+      lat: Number.isFinite(lat) ? lat : undefined,
+      lng: Number.isFinite(lng) ? lng : undefined,
+      radiusKm: Number.isFinite(radiusKm) ? radiusKm : undefined,
+    });
+  }
+
   @Get('products/:id')
   @ApiOperation({ summary: 'Get product details by product ID' })
   getProductById(@Param('id') id: string) {

@@ -10,13 +10,13 @@ interface BadgeProps {
 
 const BADGE_CLASSES: Record<BadgeVariant, string> = {
   neutral: 'bg-surface-muted text-fg-secondary border-border',
-  brand: 'bg-brand-soft text-brand-soft-fg border-brand/20',
+  brand: 'bg-brand-soft text-brand-soft-fg border-brand/25',
   success:
-    'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
+    'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/40',
   warning:
-    'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
+    'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/40',
   danger:
-    'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30',
+    'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-500/40',
 };
 
 export function Badge({

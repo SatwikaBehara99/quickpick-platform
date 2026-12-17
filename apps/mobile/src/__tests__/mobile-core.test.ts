@@ -1,9 +1,12 @@
 import {
+  PaymentMethod,
   ProductModerationStatus,
   ProductSummary,
+  ScheduleMode,
   ShopStatus,
   ShopSummary,
 } from '@quickpick/shared-types';
+import { parseShoppingListInput } from '@quickpick/validation';
 
 const mockSecureStore = {
   getItemAsync: jest.fn(),
@@ -589,5 +592,37 @@ describe('Mobile API client', () => {
     expect(cancelUrl).toMatch(/\/orders\/ord-99\/cancel$/);
     expect(cancelInit.method).toBe('PATCH');
     expect((cancelInit.headers as Record<string, string>).Authorization).toBe('Bearer cust-jwt');
+  });
+
+  it('persists custom free-text items, scheduling mode, and payment method safely and parses shopping lists', () => {
+    const parsedList = parseShoppingListInput('4 Mirchi Bajjis\n3 White Notebooks, 200 Pages');
+    expect(parsedList).toHaveLength(2);
+    expect(parsedList[0].orderQuantity).toBe(4);
+    expect(parsedList[1].attributes).toBe('200 Pages');
+
+    const payload = JSON.stringify({
+      version: 1,
+      ownerUserId: 'user-a',
+      shopId: 'shop-a',
+      scheduleMode: ScheduleMode.PICKUP_AT,
+      paymentMethod: PaymentMethod.UPI_DEMO,
+      items: [],
+      customItems: [
+        {
+          id: 'c1',
+          shop: demoShopA,
+          customText: '1 Open Notebook Packet',
+          quantity: 1,
+          requestedQuantityText: '1 packet',
+        },
+      ],
+    });
+
+    const restored = parsePersistedMobileCart(payload, 'user-a');
+    expect(restored.customItems).toHaveLength(1);
+    expect(restored.customItems[0].customText).toBe('1 Open Notebook Packet');
+    expect(restored.scheduleMode).toBe(ScheduleMode.PICKUP_AT);
+    expect(restored.paymentMethod).toBe(PaymentMethod.UPI_DEMO);
+    expect(parsePersistedMobileCart(payload, 'user-b').customItems).toEqual([]);
   });
 });

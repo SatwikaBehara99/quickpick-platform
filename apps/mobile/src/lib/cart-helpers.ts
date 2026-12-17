@@ -1,6 +1,8 @@
 import {
+  PaymentMethod,
   ProductModerationStatus,
   ProductSummary,
+  ScheduleMode,
   ShopStatus,
   ShopSummary,
 } from '@quickpick/shared-types';
@@ -9,6 +11,30 @@ export interface MobileCartItem {
   product: ProductSummary;
   shop: ShopSummary;
   quantity: number;
+  requestedLabel?: string;
+  sourceDraftIds?: string[];
+}
+
+export interface MobileCustomCartItem {
+  id: string;
+  shop: ShopSummary;
+  customText: string;
+  quantity: number;
+  requestedQuantityText?: string;
+  sourceDraftId?: string;
+}
+
+export interface MobileShoppingListDraft {
+  id: string;
+  rawText: string;
+  normalizedName: string;
+  shopHint?: string | null;
+  quantity: number;
+  unit: string | null;
+  attributes: string | null;
+  orderQuantity: number;
+  matchedProduct?: ProductSummary;
+  matchedShop?: ShopSummary;
 }
 
 export interface PersistedMobileCartPayload {
@@ -16,6 +42,10 @@ export interface PersistedMobileCartPayload {
   ownerUserId: string | null;
   shopId: string;
   items: MobileCartItem[];
+  customItems?: MobileCustomCartItem[];
+  scheduleMode?: ScheduleMode;
+  requestedTimeIso?: string | null;
+  paymentMethod?: PaymentMethod;
   pickupSlotId?: string;
   pickupNotes?: string;
   updatedAt: string;
@@ -23,8 +53,12 @@ export interface PersistedMobileCartPayload {
 
 export interface ParsedMobileCartResult {
   items: MobileCartItem[];
+  customItems: MobileCustomCartItem[];
   ownerUserId: string | null;
   deferredOwnerUserId: string | null;
+  scheduleMode?: ScheduleMode;
+  requestedTimeIso?: string | null;
+  paymentMethod?: PaymentMethod;
   pickupSlotId?: string;
   pickupNotes?: string;
   shouldClearStorage: boolean;
@@ -98,6 +132,7 @@ export function parsePersistedMobileCart(
     deferredOwnerUserId: string | null = null,
   ): ParsedMobileCartResult => ({
     items: [],
+    customItems: [],
     ownerUserId: expectedUserId,
     deferredOwnerUserId,
     shouldClearStorage,
@@ -128,15 +163,19 @@ export function parsePersistedMobileCart(
       ? obj.ownerUserId
       : null;
 
-  if (!Array.isArray(obj.items) || obj.items.length === 0) {
+  const rawItemsList = Array.isArray(obj.items) ? obj.items : [];
+  const rawCustomList = Array.isArray(obj.customItems) ? obj.customItems : [];
+
+  if (rawItemsList.length === 0 && rawCustomList.length === 0) {
     return empty(true);
   }
 
   const primaryShopId = obj.shopId;
   const validItems: MobileCartItem[] = [];
+  const validCustomItems: MobileCustomCartItem[] = [];
   const seenProductIds = new Set<string>();
 
-  for (const rawEntry of obj.items) {
+  for (const rawEntry of rawItemsList) {
     if (!rawEntry || typeof rawEntry !== 'object') continue;
     const entry = rawEntry as Record<string, unknown>;
     if (!isValidPersistedProduct(entry.product, primaryShopId)) continue;
@@ -159,7 +198,31 @@ export function parsePersistedMobileCart(
     });
   }
 
-  if (validItems.length === 0) {
+  for (const rawCustom of rawCustomList) {
+    if (!rawCustom || typeof rawCustom !== 'object') continue;
+    const entry = rawCustom as Record<string, unknown>;
+    if (
+      typeof entry.id !== 'string' ||
+      typeof entry.customText !== 'string' ||
+      !entry.customText.trim() ||
+      !isValidPersistedShop(entry.shop, primaryShopId) ||
+      typeof entry.quantity !== 'number' ||
+      !Number.isInteger(entry.quantity) ||
+      entry.quantity <= 0
+    ) {
+      continue;
+    }
+    validCustomItems.push({
+      id: entry.id,
+      shop: entry.shop,
+      customText: entry.customText.trim(),
+      quantity: Math.min(50, entry.quantity),
+      requestedQuantityText:
+        typeof entry.requestedQuantityText === 'string' ? entry.requestedQuantityText : undefined,
+    });
+  }
+
+  if (validItems.length === 0 && validCustomItems.length === 0) {
     return empty(true);
   }
 
@@ -174,11 +237,23 @@ export function parsePersistedMobileCart(
 
   return {
     items: validItems,
+    customItems: validCustomItems,
     ownerUserId: storedOwner,
     deferredOwnerUserId: null,
+    scheduleMode:
+      obj.scheduleMode === ScheduleMode.PICKUP_AT
+        ? ScheduleMode.PICKUP_AT
+        : ScheduleMode.READY_BY,
+    requestedTimeIso: typeof obj.requestedTimeIso === 'string' ? obj.requestedTimeIso : null,
+    paymentMethod:
+      obj.paymentMethod === PaymentMethod.UPI_DEMO
+        ? PaymentMethod.UPI_DEMO
+        : PaymentMethod.CASH_AT_SHOP,
     pickupSlotId: typeof obj.pickupSlotId === 'string' ? obj.pickupSlotId : undefined,
     pickupNotes: typeof obj.pickupNotes === 'string' ? obj.pickupNotes.slice(0, 300) : undefined,
-    shouldClearStorage: validItems.length !== obj.items.length,
+    shouldClearStorage:
+      validItems.length !== rawItemsList.length ||
+      validCustomItems.length !== rawCustomList.length,
   };
 }
 

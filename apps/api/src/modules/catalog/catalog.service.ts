@@ -1,18 +1,76 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import {
+  CatalogSuggestionItem,
   ProductModerationStatus,
   ProductSummary,
   ShopStatus,
 } from '@quickpick/shared-types';
-import { DEFAULT_CURRENCY } from '@quickpick/validation';
+import {
+  DEFAULT_CURRENCY,
+  expandSearchAliases,
+  parseSingleShoppingListLine,
+} from '@quickpick/validation';
+import { calculateHaversineDistanceKm } from '../../common/utils/geo.util';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { ListProductsQueryDto } from './dto/list-products.query.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+
+const SUGGESTION_CONTAINER_TOKENS = new Set([
+  'pack',
+  'packs',
+  'packet',
+  'packets',
+  'pkt',
+  'pkts',
+  'box',
+  'boxes',
+  'bottle',
+  'bottles',
+  'pouch',
+  'pouches',
+  'tray',
+  'trays',
+  'jar',
+  'jars',
+  'bag',
+  'bags',
+]);
+
+function escapeRegexToken(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function singularizeSuggestionToken(token: string): string {
+  if (token.length <= 3) return token;
+  if (token === 'loaves') return 'loaf';
+  if (token.endsWith('ies') && token.length > 4) return `${token.slice(0, -3)}y`;
+  if (token.endsWith('es') && /(ches|shes|sses|xes|zes)$/.test(token)) {
+    return token.slice(0, -2);
+  }
+  if (token.endsWith('s') && !token.endsWith('ss')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+function hasSuggestionWordMatch(haystack: string, rawToken: string): boolean {
+  const variants = new Set<string>([rawToken, singularizeSuggestionToken(rawToken)]);
+  for (const alias of expandSearchAliases(rawToken)) {
+    variants.add(alias);
+    variants.add(singularizeSuggestionToken(alias));
+  }
+  return Array.from(variants).some((variant) => {
+    const escaped = escapeRegexToken(variant);
+    const regex = new RegExp(`\\b${escaped}s?\\b`, 'i');
+    return regex.test(haystack);
+  });
+}
 
 @Injectable()
 export class CatalogService {
@@ -108,6 +166,161 @@ export class CatalogService {
     });
 
     return rows.map((r) => r.category);
+  }
+
+  /**
+   * Live typeahead catalog suggestions supporting local Indian spelling variations
+   * (e.g. mirchi <-> mirapakaya, mixture <-> namkeen) without inventing fake inventory.
+   */
+  async suggestProducts(params: {
+    q: string;
+    cityId?: string;
+    shopId?: string;
+    lat?: number;
+    lng?: number;
+    radiusKm?: number;
+  }): Promise<CatalogSuggestionItem[]> {
+    const raw = params.q?.trim();
+    if (!raw || raw.length < 2) {
+      return [];
+    }
+
+    const parsedLine = parseSingleShoppingListLine(raw);
+    const effectiveProductQuery = parsedLine?.normalizedName?.trim() || raw;
+    const shopHintLower = parsedLine?.shopHint?.trim().toLowerCase() || null;
+
+    const queryTokens = effectiveProductQuery
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2);
+    const specificTokens = queryTokens.filter((t) => !SUGGESTION_CONTAINER_TOKENS.has(t));
+    const coreTokens = specificTokens.length > 0 ? specificTokens : queryTokens;
+
+    const tokens = expandSearchAliases(effectiveProductQuery);
+    if (tokens.length === 0 || coreTokens.length === 0) {
+      return [];
+    }
+
+    const shopWhere: Record<string, unknown> = {
+      status: ShopStatus.APPROVED,
+      owner: { isActive: true },
+    };
+    if (params.shopId) {
+      shopWhere.id = params.shopId;
+    } else if (params.cityId && params.cityId !== 'all') {
+      shopWhere.cityId = params.cityId;
+    }
+    if (shopHintLower && !params.shopId) {
+      shopWhere.name = { contains: shopHintLower, mode: 'insensitive' as const };
+    }
+
+    const candidates = await this.prisma.product.findMany({
+      where: {
+        moderationStatus: ProductModerationStatus.APPROVED,
+        isAvailable: true,
+        stockCount: { gt: 0 },
+        shop: shopWhere,
+        OR: tokens.flatMap((token) => [
+          { name: { contains: token, mode: 'insensitive' as const } },
+          { description: { contains: token, mode: 'insensitive' as const } },
+          { category: { contains: token, mode: 'insensitive' as const } },
+        ]),
+      },
+      include: {
+        shop: {
+          select: {
+            id: true,
+            name: true,
+            neighborhood: true,
+            cityId: true,
+            isOpen: true,
+            latitude: true,
+            longitude: true,
+          },
+        },
+      },
+      take: 40,
+    });
+
+    const scored: Array<CatalogSuggestionItem & { _score: number }> = [];
+    for (const row of candidates) {
+      if (!row.isAvailable || row.stockCount <= 0) {
+        continue;
+      }
+
+      const productHaystack = `${row.name} ${row.description ?? ''} ${row.category} ${row.unitLabel}`;
+      const matchedCoreCount = coreTokens.filter((token) =>
+        hasSuggestionWordMatch(productHaystack, token),
+      ).length;
+      if (matchedCoreCount === 0) {
+        continue;
+      }
+      if (coreTokens.length >= 2 && matchedCoreCount < coreTokens.length) {
+        // Require all core words when multi-word specific phrases like "water" + "sourdough" appear
+        const allMatchedInProductOrShop = coreTokens.every(
+          (token) =>
+            hasSuggestionWordMatch(productHaystack, token) ||
+            (shopHintLower ? row.shop.name.toLowerCase().includes(token) : false),
+        );
+        if (!allMatchedInProductOrShop) {
+          continue;
+        }
+      }
+
+      const hasCoords =
+        typeof params.lat === 'number' &&
+        Number.isFinite(params.lat) &&
+        typeof params.lng === 'number' &&
+        Number.isFinite(params.lng);
+      const distanceKm = hasCoords
+        ? calculateHaversineDistanceKm(
+            params.lat as number,
+            params.lng as number,
+            row.shop.latitude,
+            row.shop.longitude,
+          )
+        : undefined;
+
+      if (
+        typeof params.radiusKm === 'number' &&
+        Number.isFinite(params.radiusKm) &&
+        distanceKm !== undefined &&
+        distanceKm > params.radiusKm
+      ) {
+        continue;
+      }
+
+      const lowerName = row.name.toLowerCase();
+      let score = 0;
+      if (lowerName.includes(effectiveProductQuery.toLowerCase())) score += 60;
+      if (shopHintLower && row.shop.name.toLowerCase().includes(shopHintLower)) score += 45;
+      for (const token of coreTokens) {
+        if (hasSuggestionWordMatch(row.name, token)) score += 30;
+        else if (hasSuggestionWordMatch(`${row.description ?? ''} ${row.category}`, token)) score += 10;
+      }
+      if (row.isAvailable && row.stockCount > 0) score += 15;
+      if (row.shop.isOpen) score += 10;
+
+      scored.push({
+        product: this.toProductSummary(row),
+        shopId: row.shop.id,
+        shopName: row.shop.name,
+        shopNeighborhood: row.shop.neighborhood,
+        shopCityId: row.shop.cityId,
+        shopIsOpen: row.shop.isOpen,
+        distanceKm,
+        _score: score,
+      });
+    }
+
+    scored.sort(
+      (a, b) =>
+        b._score - a._score ||
+        (a.distanceKm ?? 999) - (b.distanceKm ?? 999),
+    );
+
+    return scored.slice(0, 10).map(({ _score: _ignored, ...item }) => item);
   }
 
   async createProduct(

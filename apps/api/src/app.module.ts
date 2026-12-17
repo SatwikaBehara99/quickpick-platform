@@ -6,8 +6,10 @@ import { AiModule } from './modules/ai/ai.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { HealthModule } from './modules/health/health.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { ShopsModule } from './modules/shops/shops.module';
+import { SupportModule } from './modules/support/support.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -22,6 +24,8 @@ import { UsersModule } from './modules/users/users.module';
     UsersModule,
     ShopsModule,
     CatalogModule,
+    NotificationsModule,
+    SupportModule,
     OrdersModule,
     AdminModule,
     AiModule,
