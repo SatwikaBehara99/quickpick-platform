@@ -1,0 +1,304 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  MERCHANT
+  ADMIN
+}
+
+enum ShopStatus {
+  PENDING_APPROVAL
+  APPROVED
+  SUSPENDED
+  REJECTED
+}
+
+enum ProductModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY_FOR_PICKUP
+  PICKED_UP
+  CANCELLED
+  REJECTED
+}
+
+enum ScheduleMode {
+  READY_BY
+  PICKUP_AT
+}
+
+enum ScheduleNegotiationStatus {
+  NONE
+  CONFIRMED
+  ALTERNATIVE_PROPOSED
+  CUSTOMER_ACCEPTED
+}
+
+enum PaymentMethod {
+  CASH_AT_SHOP
+  UPI_DEMO
+}
+
+enum PaymentStatus {
+  PAY_AT_SHOP
+  DEMO_PENDING
+  DEMO_PAID
+  DEMO_FAILED
+  VOIDED
+}
+
+enum OrderItemKind {
+  CATALOG
+  CUSTOM_TEXT
+}
+
+enum OrderItemApprovalStatus {
+  CONFIRMED
+  PENDING_MERCHANT
+  AVAILABLE_QUOTED
+  UNAVAILABLE
+  CUSTOMER_REMOVED
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+model City {
+  id            String   @id
+  name          String
+  state         String
+  latitude      Float
+  longitude     Float
+  neighborhoods String[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shops Shop[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  phone        String?  @unique
+  passwordHash String
+  fullName     String
+  addressLine  String?
+  city         String?
+  state        String?
+  pincode      String?
+  profileNote  String?
+  role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shops          Shop[]          @relation("MerchantShops")
+  orders         Order[]         @relation("CustomerOrders")
+  notifications  Notification[]
+  supportTickets SupportTicket[]
+
+  @@index([role, isActive])
+}
+
+model Shop {
+  id                 String     @id @default(cuid())
+  ownerId            String
+  cityId             String
+  name               String
+  neighborhood       String     @default("")
+  category           String
+  tagline            String     @default("")
+  description        String?
+  address            String
+  latitude           Float
+  longitude          Float
+  status             ShopStatus @default(PENDING_APPROVAL)
+  isOpen             Boolean    @default(true)
+  rating             Float      @default(4.8)
+  reviewCount        Int        @default(0)
+  prepMinutesMin     Int        @default(10)
+  prepMinutesMax     Int        @default(20)
+  openHours          String     @default("9:00 AM – 9:00 PM")
+  pickupInstructions String     @default("Show your pickup code at the counter.")
+  accentGradient     String     @default("from-emerald-500/20 via-teal-500/10 to-sky-500/10")
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  owner    User      @relation("MerchantShops", fields: [ownerId], references: [id], onDelete: Restrict)
+  city     City      @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  products Product[]
+  orders   Order[]
+
+  @@index([ownerId])
+  @@index([cityId])
+  @@index([status, isOpen])
+  @@index([category])
+  @@index([latitude, longitude])
+}
+
+model Product {
+  id               String                  @id @default(cuid())
+  shopId           String
+  name             String
+  category         String                  @default("General")
+  description      String?
+  priceMinor       Int
+  currency         String                  @default("INR")
+  stockCount       Int                     @default(0)
+  isAvailable      Boolean                 @default(true)
+  moderationStatus ProductModerationStatus @default(APPROVED)
+  unitLabel        String                  @default("1 unit")
+  badge            String?
+  imageUrl         String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  shop       Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@index([shopId, isAvailable])
+  @@index([moderationStatus, isAvailable])
+  @@index([category])
+}
+
+model Order {
+  id                           String                    @id @default(cuid())
+  orderNumber                  String                    @unique
+  customerId                   String
+  shopId                       String
+  status                       OrderStatus               @default(PENDING)
+  pickupCode                   String
+  pickupWindowLabel            String                    @default("Express Pickup (15–20 mins)")
+  pickupWindowStart            DateTime
+  pickupWindowEnd              DateTime
+  scheduleMode                 ScheduleMode              @default(READY_BY)
+  requestedTime                DateTime?
+  confirmedTime                DateTime?
+  proposedTime                 DateTime?
+  proposedWindowLabel          String?
+  scheduleStatus               ScheduleNegotiationStatus @default(NONE)
+  scheduleProposalReason       String?
+  requiresCustomerConfirmation Boolean                   @default(false)
+  paymentMethod                PaymentMethod             @default(CASH_AT_SHOP)
+  paymentStatus                PaymentStatus             @default(PAY_AT_SHOP)
+  paymentReference             String?
+  paymentSimulatedNotice       String?
+  totalMinor                   Int
+  notes                        String?
+  rejectionReason              String?
+  createdAt                    DateTime                  @default(now())
+  updatedAt                    DateTime                  @updatedAt
+
+  customer       User            @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  shop           Shop            @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  items          OrderItem[]
+  notifications  Notification[]
+  supportTickets SupportTicket[]
+
+  @@index([customerId, createdAt])
+  @@index([shopId, status, createdAt])
+  @@index([pickupCode])
+  @@index([paymentMethod, paymentStatus])
+}
+
+model OrderItem {
+  id                    String                  @id @default(cuid())
+  orderId               String
+  productId             String?
+  productNameSnapshot   String
+  unitPriceMinor        Int
+  quantity              Int
+  itemKind              OrderItemKind           @default(CATALOG)
+  customText            String?
+  requestedQuantityText String?
+  approvalStatus        OrderItemApprovalStatus @default(CONFIRMED)
+  merchantNote          String?
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OtpVerification {
+  id         String    @id @default(cuid())
+  identifier String
+  channel    String
+  codeHash   String
+  fullName   String?
+  expiresAt  DateTime
+  consumedAt DateTime?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([identifier, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  message   String
+  orderId   String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model ActivityLog {
+  id           String    @id @default(cuid())
+  actorId      String?
+  actorEmail   String?
+  actorRole    UserRole?
+  action       String
+  targetType   String
+  targetId     String
+  summary      String
+  metadataJson String?
+  createdAt    DateTime  @default(now())
+
+  @@index([targetType, targetId, createdAt])
+  @@index([createdAt])
+}
+
+model SupportTicket {
+  id         String              @id @default(cuid())
+  userId     String
+  orderId    String?
+  subject    String
+  message    String
+  status     SupportTicketStatus @default(OPEN)
+  adminNotes String?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}

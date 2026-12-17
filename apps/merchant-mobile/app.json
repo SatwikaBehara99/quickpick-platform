@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Quick Pick Merchant",
+    "slug": "quickpick-merchant",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "quickpick-merchant",
+    "userInterfaceStyle": "automatic",
+    "web": {
+      "bundler": "metro"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.quickpick.merchant"
+    },
+    "android": {
+      "package": "com.quickpick.merchant",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F172A"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ]
+  }
+}
