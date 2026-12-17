@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MerchantHeader } from '../../src/components/MerchantHeader';
 import {
   MerchantBadge,
@@ -28,6 +28,7 @@ export default function MerchantShopScreen() {
     toggleShopOpen,
     createShop,
     updateShopProfile,
+    updateProfile,
     signOut,
   } = useMerchantApp();
 
@@ -36,6 +37,56 @@ export default function MerchantShopScreen() {
   const [error, setError] = useState<string | null>(null);
   const [shopModalVisible, setShopModalVisible] = useState(false);
   const [shopModalMode, setShopModalMode] = useState<ShopFormMode>('edit');
+  const [profileName, setProfileName] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  const [profileAddress, setProfileAddress] = useState('');
+  const [profileCity, setProfileCity] = useState('');
+  const [profileState, setProfileState] = useState('');
+  const [profilePincode, setProfilePincode] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSaved, setProfileSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authUser) {
+      setProfileName(authUser.fullName ?? '');
+      setProfilePhone(authUser.phone ?? '');
+      setProfileAddress(authUser.addressLine ?? '');
+      setProfileCity(authUser.city ?? '');
+      setProfileState(authUser.state ?? '');
+      setProfilePincode(authUser.pincode ?? '');
+    }
+  }, [authUser]);
+
+  const handleSaveAccountProfile = async () => {
+    setProfileError(null);
+    setProfileSaved(null);
+    if (profileName.trim().length < 2) {
+      setProfileError('Full name must be at least 2 characters.');
+      return;
+    }
+    const cleanPin = profilePincode.trim();
+    if (cleanPin && !/^\d{6}$/.test(cleanPin)) {
+      setProfileError('Pincode must be a valid 6-digit number.');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      await updateProfile({
+        fullName: profileName.trim(),
+        phone: profilePhone.trim(),
+        addressLine: profileAddress.trim(),
+        city: profileCity.trim(),
+        state: profileState.trim(),
+        pincode: cleanPin,
+      });
+      setProfileSaved('Merchant profile updated.');
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Unable to save merchant profile.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const handleToggleShop = async () => {
     setError(null);
@@ -191,7 +242,7 @@ export default function MerchantShopScreen() {
           />
         )}
 
-        {/* Account & Theme Preferences */}
+        {/* Account, Profile & Theme Preferences */}
         <MerchantCard testID="merchant-account-card" style={{ gap: 12 }}>
           <View style={styles.rowBetween}>
             <MerchantBadge label={authUser?.role ?? 'MERCHANT'} tone="brand" />
@@ -201,8 +252,138 @@ export default function MerchantShopScreen() {
             {authUser?.fullName}
           </Text>
           <Text style={[styles.accountEmail, { color: colors.fgSecondary }]}>
-            {authUser?.email}
+            {authUser?.email} (Read-only)
           </Text>
+
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.fieldLabel, { color: colors.fgSecondary }]}>Full Name</Text>
+            <TextInput
+              value={profileName}
+              onChangeText={setProfileName}
+              style={[
+                styles.input,
+                {
+                  color: colors.fg,
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.borderStrong,
+                },
+              ]}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.fieldLabel, { color: colors.fgSecondary }]}>Mobile Number</Text>
+            <TextInput
+              value={profilePhone}
+              onChangeText={setProfilePhone}
+              keyboardType="phone-pad"
+              placeholder="+919876543210"
+              placeholderTextColor={colors.fgMuted}
+              style={[
+                styles.input,
+                {
+                  color: colors.fg,
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.borderStrong,
+                },
+              ]}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.fieldLabel, { color: colors.fgSecondary }]}>Business / Contact Address</Text>
+            <TextInput
+              value={profileAddress}
+              onChangeText={setProfileAddress}
+              placeholder="Shop street address"
+              placeholderTextColor={colors.fgMuted}
+              style={[
+                styles.input,
+                {
+                  color: colors.fg,
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.borderStrong,
+                },
+              ]}
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={[styles.fieldGroup, { flex: 1 }]}>
+              <Text style={[styles.fieldLabel, { color: colors.fgSecondary }]}>City</Text>
+              <TextInput
+                value={profileCity}
+                onChangeText={setProfileCity}
+                placeholder="City"
+                placeholderTextColor={colors.fgMuted}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.fg,
+                    backgroundColor: colors.surfaceMuted,
+                    borderColor: colors.borderStrong,
+                  },
+                ]}
+              />
+            </View>
+            <View style={[styles.fieldGroup, { flex: 1 }]}>
+              <Text style={[styles.fieldLabel, { color: colors.fgSecondary }]}>Pincode</Text>
+              <TextInput
+                value={profilePincode}
+                onChangeText={(t) => setProfilePincode(t.replace(/\D/g, '').slice(0, 6))}
+                keyboardType="number-pad"
+                maxLength={6}
+                placeholder="535002"
+                placeholderTextColor={colors.fgMuted}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.fg,
+                    backgroundColor: colors.surfaceMuted,
+                    borderColor: colors.borderStrong,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.fieldLabel, { color: colors.fgSecondary }]}>State</Text>
+            <TextInput
+              value={profileState}
+              onChangeText={setProfileState}
+              placeholder="State"
+              placeholderTextColor={colors.fgMuted}
+              style={[
+                styles.input,
+                {
+                  color: colors.fg,
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.borderStrong,
+                },
+              ]}
+            />
+          </View>
+
+          {profileError && <MerchantErrorBanner message={profileError} />}
+          {profileSaved && (
+            <View
+              style={[
+                styles.feedbackBar,
+                { backgroundColor: colors.successBg, borderColor: `${colors.brand}40` },
+              ]}
+            >
+              <Text style={[styles.feedbackText, { color: colors.successFg }]}>{profileSaved}</Text>
+            </View>
+          )}
+
+          <MerchantButton
+            testID="merchant-profile-save-btn"
+            label={profileSaving ? 'Saving Profile...' : 'Save Account Profile'}
+            variant="outline"
+            loading={profileSaving}
+            onPress={() => void handleSaveAccountProfile()}
+          />
 
           <View
             style={[
@@ -280,4 +461,13 @@ const styles = StyleSheet.create({
   accountName: { fontSize: 18, fontWeight: '900' },
   accountEmail: { fontSize: 13 },
   endpointText: { fontSize: 11 },
+  fieldGroup: { gap: 4 },
+  fieldLabel: { fontSize: 12, fontWeight: '700' },
+  input: {
+    minHeight: 40,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 13,
+  },
 });

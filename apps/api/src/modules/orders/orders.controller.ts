@@ -24,6 +24,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { SimulatePaymentDto } from './dto/simulate-payment.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { VerifyPickupDto } from './dto/verify-pickup.dto';
 import { OrdersService } from './orders.service';
@@ -117,5 +118,18 @@ export class OrdersController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.ordersService.cancelCustomerOrder(id, user.userId);
+  }
+
+  @Post(':id/demo-payment')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({
+    summary: 'Simulate UPI demo payment outcome (portfolio simulation only; no real money transferred)',
+  })
+  simulateDemoPayment(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SimulatePaymentDto,
+  ) {
+    return this.ordersService.simulateDemoPayment(id, user.userId, dto);
   }
 }

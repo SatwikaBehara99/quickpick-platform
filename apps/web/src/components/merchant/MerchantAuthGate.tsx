@@ -1,20 +1,25 @@
 'use client';
 
 import { UserRole } from '@quickpick/shared-types';
-import Link from 'next/link';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { StoreIcon } from '@/components/ui/Icons';
-import { Input } from '@/components/ui/Input';
+import { Input, Textarea } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SHOP_CATEGORIES } from '@/data/demo-customer-data';
+import { PORTAL_URLS } from '@/lib/portal';
+
+const MERCHANT_CATEGORIES = SHOP_CATEGORIES.filter((c) => c !== 'All');
 
 export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
   const {
     authUser,
     authLoading,
+    cities,
+    selectedCity,
     signIn,
     registerMerchantAccount,
     signOut,
@@ -23,9 +28,25 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [shopName, setShopName] = useState('');
+  const [shopCategory, setShopCategory] = useState('Food & Tiffins');
+  const [cityId, setCityId] = useState('vizianagaram');
+  const [shopAddress, setShopAddress] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cities.length > 0 && !cities.some((c) => c.id === cityId)) {
+      const preferred =
+        cities.find((c) => c.id === selectedCity?.id) ??
+        cities.find((c) => c.id === 'vizianagaram') ??
+        cities[0];
+      if (preferred) setCityId(preferred.id);
+    }
+  }, [cities, cityId, selectedCity?.id]);
 
   if (authLoading) {
     return (
@@ -65,9 +86,9 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
           <Button variant="primary" onClick={signOut} data-testid="merchant-switch-account">
             Sign Out & Switch Account
           </Button>
-          <Link href="/customer">
-            <Button variant="outline">Back to Customer Store</Button>
-          </Link>
+          <a href={PORTAL_URLS.customer}>
+            <Button variant="outline">Open Customer Storefront</Button>
+          </a>
         </div>
       </Card>
     );
@@ -82,11 +103,29 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
         if (mode === 'login') {
           await signIn(email, password);
         } else {
-          await registerMerchantAccount(fullName, email, password);
+          if (password !== confirmPassword) {
+            setError('Passwords do not match.');
+            setSubmitting(false);
+            return;
+          }
+          await registerMerchantAccount({
+            fullName,
+            email,
+            phone,
+            password,
+            shopName,
+            shopCategory,
+            shopAddress,
+            cityId,
+          });
         }
         setFullName('');
         setEmail('');
+        setPhone('');
         setPassword('');
+        setConfirmPassword('');
+        setShopName('');
+        setShopAddress('');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Authentication failed.');
       } finally {
@@ -95,7 +134,7 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
     };
 
     return (
-      <div className="mx-auto max-w-md py-6">
+      <div className={`mx-auto py-6 ${mode === 'register' ? 'max-w-xl' : 'max-w-md'}`}>
         <Card className="p-6 sm:p-8">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
@@ -119,9 +158,8 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
                 setMode('login');
                 setError(null);
               }}
-              className={`flex-1 rounded-lg py-2 transition ${
-                mode === 'login' ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'
-              }`}
+              className={`flex-1 rounded-lg py-2 transition ${mode === 'login' ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'
+                }`}
             >
               Merchant Sign In
             </button>
@@ -132,50 +170,171 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
                 setMode('register');
                 setError(null);
               }}
-              className={`flex-1 rounded-lg py-2 transition ${
-                mode === 'register'
+              className={`flex-1 rounded-lg py-2 transition ${mode === 'register'
                   ? 'bg-surface text-fg shadow-sm'
                   : 'text-fg-muted hover:text-fg'
-              }`}
+                }`}
             >
-              Register Merchant
+              Register as Merchant
             </button>
           </div>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            {mode === 'register' && (
-              <Input
-                id="merchant-fullname"
-                label="Owner Full Name"
-                type="text"
-                required
-                minLength={2}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Meera Nair"
-              />
+            {mode === 'register' ? (
+              <>
+                <div className="rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs text-fg-secondary">
+                  New merchant shops start in <strong className="text-fg">Pending Admin Approval</strong> status before appearing to customers or accepting pre-orders.
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
+                    id="merchant-fullname"
+                    label="Owner Full Name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Lakshmi Narayana"
+                  />
+
+                  <Input
+                    id="merchant-phone"
+                    label="Business Phone Number"
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+919440112201"
+                  />
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
+                    id="merchant-email"
+                    label="Business Email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="owner@shopname.in"
+                  />
+
+                  <Input
+                    id="merchant-password"
+                    label="Password"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                  />
+
+                  <Input
+                    id="merchant-confirm-password"
+                    label="Confirm Password"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                  />
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
+                    id="merchant-shop-name"
+                    label="Shop Name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={shopName}
+                    onChange={(e) => setShopName(e.target.value)}
+                    placeholder="Sri Kanaka Mahalakshmi Tiffins"
+                  />
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="merchant-shop-category"
+                      className="block text-xs font-semibold text-fg-secondary"
+                    >
+                      Shop Category
+                    </label>
+                    <select
+                      id="merchant-shop-category"
+                      data-testid="merchant-shop-category"
+                      value={shopCategory}
+                      onChange={(e) => setShopCategory(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-border-strong bg-surface-muted px-3 text-sm font-medium text-fg outline-none focus:border-brand"
+                    >
+                      {MERCHANT_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="merchant-city"
+                    className="block text-xs font-semibold text-fg-secondary"
+                  >
+                    City
+                  </label>
+                  <select
+                    id="merchant-city"
+                    data-testid="merchant-city-select"
+                    value={cityId}
+                    onChange={(e) => setCityId(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-border-strong bg-surface-muted px-3 text-sm font-medium text-fg outline-none focus:border-brand"
+                  >
+                    {cities.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}, {c.state}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <Textarea
+                  id="merchant-shop-address"
+                  label="Shop Address"
+                  required
+                  minLength={5}
+                  rows={2}
+                  value={shopAddress}
+                  onChange={(e) => setShopAddress(e.target.value)}
+                  placeholder="12-4-18 MG Road, Near Clock Tower, Vizianagaram"
+                />
+              </>
+            ) : (
+              <>
+                <Input
+                  id="merchant-email"
+                  label="Merchant Email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="kanaka.tiffins@vizianagaram.quickpick.local"
+                />
+
+                <Input
+                  id="merchant-password"
+                  label="Password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                />
+              </>
             )}
-
-            <Input
-              id="merchant-email"
-              label="Merchant Email"
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="baker@quickpick.local"
-            />
-
-            <Input
-              id="merchant-password"
-              label="Password"
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-            />
 
             {error && (
               <div
@@ -196,16 +355,9 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
                 ? 'Authenticating...'
                 : mode === 'login'
                   ? 'Sign In to Merchant Dashboard'
-                  : 'Create Merchant Account'}
+                  : 'Submit Merchant & Shop Application'}
             </Button>
           </form>
-
-          <div className="mt-5 border-t border-border pt-4 text-center text-xs text-fg-muted">
-            Looking to shop?{' '}
-            <Link href="/customer" className="font-semibold text-brand hover:underline">
-              Explore Customer Storefront →
-            </Link>
-          </div>
         </Card>
       </div>
     );

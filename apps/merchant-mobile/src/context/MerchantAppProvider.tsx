@@ -34,6 +34,7 @@ import {
   updateMerchantProduct,
   updateMerchantShopProfile,
   UpdateMerchantShopProfilePayload,
+  updateMyProfile,
   verifyMerchantPickupCode,
 } from '../lib/api';
 import { ValidatedProductPayload } from '../lib/format';
@@ -59,7 +60,20 @@ interface MerchantAppContextValue {
   signIn: (email: string, password: string) => Promise<UserSummary>;
   signOut: () => Promise<void>;
   refreshDashboard: (silent?: boolean) => Promise<void>;
-  changeOrderStatus: (orderId: string, status: OrderStatus) => Promise<OrderSummary>;
+  changeOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+    rejectionReason?: string,
+  ) => Promise<OrderSummary>;
+  updateProfile: (payload: {
+    fullName?: string;
+    phone?: string;
+    addressLine?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    profileNote?: string;
+  }) => Promise<UserSummary>;
   verifyPickupCode: (pickupCode: string) => Promise<OrderSummary>;
   toggleShopOpen: () => Promise<ShopSummary | null>;
   createShop: (payload: CreateMerchantShopPayload) => Promise<ShopSummary>;
@@ -222,11 +236,7 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
     }
 
     let appActive = AppState.currentState === 'active';
-    const sub = AppState.addEventListener('change', (nextState) => {
-      appActive = nextState === 'active';
-    });
-
-    const intervalId = setInterval(() => {
+    const triggerSilentSync = () => {
       if (!appActive) return;
       const webDoc = (globalThis as { document?: { hidden?: boolean } }).document;
       if (webDoc?.hidden) return;
@@ -235,7 +245,17 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       void refreshDashboard(true).finally(() => {
         pollingInFlightRef.current = false;
       });
-    }, 20000);
+    };
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const becameActive = !appActive && nextState === 'active';
+      appActive = nextState === 'active';
+      if (becameActive) {
+        triggerSilentSync();
+      }
+    });
+
+    const intervalId = setInterval(triggerSilentSync, 6000);
 
     return () => {
       clearInterval(intervalId);
@@ -263,13 +283,40 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const changeOrderStatus = useCallback(
-    async (orderId: string, status: OrderStatus): Promise<OrderSummary> => {
+    async (
+      orderId: string,
+      status: OrderStatus,
+      rejectionReason?: string,
+    ): Promise<OrderSummary> => {
       if (!authToken) throw new Error('Merchant authentication required.');
-      const updated = await updateMerchantOrderStatus(authToken, orderId, status);
+      const updated = await updateMerchantOrderStatus(
+        authToken,
+        orderId,
+        status,
+        rejectionReason,
+      );
       await refreshDashboard(true);
       return updated;
     },
     [authToken, refreshDashboard],
+  );
+
+  const updateProfile = useCallback(
+    async (payload: {
+      fullName?: string;
+      phone?: string;
+      addressLine?: string;
+      city?: string;
+      state?: string;
+      pincode?: string;
+      profileNote?: string;
+    }): Promise<UserSummary> => {
+      if (!authToken) throw new Error('Merchant authentication required.');
+      const updated = await updateMyProfile(authToken, payload);
+      setAuthUser(updated);
+      return updated;
+    },
+    [authToken],
   );
 
   const verifyPickupCode = useCallback(
@@ -369,6 +416,7 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       signOut,
       refreshDashboard,
       changeOrderStatus,
+      updateProfile,
       verifyPickupCode,
       toggleShopOpen,
       createShop,
@@ -389,6 +437,7 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       orders,
       refreshDashboard,
       refreshing,
+      updateProfile,
       saveProduct,
       selectedShopId,
       shops,

@@ -1,4 +1,4 @@
-import { ShopSummary } from '@quickpick/shared-types';
+import { CatalogSuggestionItem, ShopSummary } from '@quickpick/shared-types';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -21,8 +21,12 @@ import {
 } from '../../src/components/MobileUI';
 import { ShopCard } from '../../src/components/ShopCard';
 import { useMobileApp } from '../../src/context/MobileAppProvider';
-import { fetchShops } from '../../src/lib/api';
-import { MOBILE_CATEGORIES, MOBILE_EXAMPLE_QUERIES } from '../../src/lib/format';
+import { fetchProductSuggestions, fetchShops } from '../../src/lib/api';
+import {
+  formatPriceMinor,
+  MOBILE_CATEGORIES,
+  MOBILE_EXAMPLE_QUERIES,
+} from '../../src/lib/format';
 import { useMobileTheme } from '../../src/theme/ThemeProvider';
 
 export default function CustomerHomeScreen() {
@@ -38,13 +42,34 @@ export default function CustomerHomeScreen() {
     requestDeviceLocation,
     setActiveSearchQuery,
     addRecentSearch,
+    shoppingList,
   } = useMobileApp();
 
   const [queryInput, setQueryInput] = useState('');
+  const [liveSuggestions, setLiveSuggestions] = useState<CatalogSuggestionItem[]>([]);
   const [shops, setShops] = useState<ShopSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const q = queryInput.trim();
+    if (q.length < 2) {
+      setLiveSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetchProductSuggestions({
+        q,
+        cityId: selectedCity?.id,
+        lat: activeCoordinates?.latitude,
+        lng: activeCoordinates?.longitude,
+      })
+        .then((res) => setLiveSuggestions(res))
+        .catch(() => setLiveSuggestions([]));
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [activeCoordinates?.latitude, activeCoordinates?.longitude, queryInput, selectedCity?.id]);
 
   const loadNearby = useCallback(
     async (isRefresh = false) => {
@@ -132,6 +157,33 @@ export default function CustomerHomeScreen() {
               label="Search Shops with AI"
               onPress={() => submitSmartSearch(queryInput)}
             />
+            {liveSuggestions.length > 0 && (
+              <View
+                testID="mobile-home-suggestions"
+                style={[styles.sugBox, { borderTopColor: colors.border }]}
+              >
+                <Text style={[styles.sugTitle, { color: colors.fgMuted }]}>
+                  LIVE CATALOG MATCHES
+                </Text>
+                {liveSuggestions.slice(0, 4).map((sug) => (
+                  <Pressable
+                    key={sug.product.id}
+                    onPress={() => {
+                      setQueryInput(sug.product.name);
+                      submitSmartSearch(sug.product.name);
+                    }}
+                    style={[styles.sugItem, { borderTopColor: colors.border }]}
+                  >
+                    <Text style={{ color: colors.fg, fontSize: 13, fontWeight: '700', flex: 1 }}>
+                      {sug.product.name} · {sug.shopName}
+                    </Text>
+                    <Text style={{ color: colors.brand, fontSize: 12, fontWeight: '800' }}>
+                      {formatPriceMinor(sug.product.priceMinor, sug.product.currency)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </MobileCard>
 
           <ScrollView
@@ -277,6 +329,19 @@ export default function CustomerHomeScreen() {
           )}
         </View>
       </ScrollView>
+
+      {/* Floating Plus (+) Shopping List Button */}
+      <Pressable
+        testID="mobile-fab-shopping-list"
+        accessibilityLabel="Open Shopping List"
+        onPress={() => router.push('/(customer)/list')}
+        style={[styles.fab, { backgroundColor: colors.brand }]}
+      >
+        <Text style={styles.fabPlus}>+</Text>
+        <Text style={styles.fabLabel}>
+          {shoppingList.length > 0 ? `List (${shoppingList.length})` : 'List'}
+        </Text>
+      </Pressable>
     </View>
   );
 }
@@ -385,4 +450,32 @@ const styles = StyleSheet.create({
   listGap: {
     gap: 12,
   },
+  sugBox: { borderTopWidth: 1, paddingTop: 8, gap: 4 },
+  sugTitle: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  sugItem: {
+    borderTopWidth: 1,
+    paddingTop: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  fab: {
+    position: 'absolute',
+    right: 16,
+    bottom: 18,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  fabPlus: { color: '#FFFFFF', fontSize: 20, fontWeight: '800', lineHeight: 22 },
+  fabLabel: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
 });

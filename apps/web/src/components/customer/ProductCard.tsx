@@ -6,7 +6,7 @@ import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { ShoppingBagIcon } from '@/components/ui/Icons';
+import { ShoppingCartIcon } from '@/components/ui/Icons';
 import { formatPriceMinor } from '@/data/demo-customer-data';
 
 interface ProductCardProps {
@@ -17,6 +17,7 @@ interface ProductCardProps {
 export function ProductCard({ product, shop }: ProductCardProps) {
   const { cartItems, addToCart, updateItemQuantity } = useCustomerStore();
   const [imageFailed, setImageFailed] = useState(false);
+  const [pendingQty, setPendingQty] = useState(1);
 
   const cartItem = cartItems.find((item) => item.product.id === product.id);
   const inStock = product.isAvailable && product.stockCount > 0;
@@ -43,7 +44,7 @@ export function ProductCard({ product, shop }: ProductCardProps) {
               data-testid={`product-image-fallback-${product.id}`}
               className="flex h-24 w-full items-center justify-center gap-2 text-xs font-semibold text-fg-muted"
             >
-              <ShoppingBagIcon className="h-4 w-4 text-brand" />
+              <ShoppingCartIcon className="h-4 w-4 text-brand" />
               <span>{product.category}</span>
             </div>
           )}
@@ -102,14 +103,41 @@ export function ProductCard({ product, shop }: ProductCardProps) {
             </button>
           </div>
         ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid={`add-product-${product.id}`}
-            onClick={() => addToCart(product, shop)}
-          >
-            + Add to pickup
-          </Button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex items-center rounded-xl border border-border bg-surface-muted p-0.5">
+              <button
+                type="button"
+                onClick={() => setPendingQty((q) => Math.max(1, q - 1))}
+                aria-label={`Decrease quantity before adding ${product.name}`}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold text-fg hover:bg-surface"
+              >
+                −
+              </button>
+              <span className="min-w-[1.25rem] text-center text-xs font-bold text-fg">
+                {pendingQty}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPendingQty((q) => Math.min(product.stockCount, q + 1))}
+                disabled={pendingQty >= product.stockCount}
+                aria-label={`Increase quantity before adding ${product.name}`}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold text-fg hover:bg-surface disabled:opacity-40"
+              >
+                +
+              </button>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid={`add-product-${product.id}`}
+              onClick={() => {
+                addToCart(product, shop, pendingQty);
+                setPendingQty(1);
+              }}
+            >
+              + Add
+            </Button>
+          </div>
         )}
       </div>
     </Card>

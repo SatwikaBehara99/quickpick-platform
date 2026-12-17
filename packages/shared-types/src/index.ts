@@ -27,6 +27,51 @@ export enum OrderStatus {
   REJECTED = 'REJECTED',
 }
 
+export enum ScheduleMode {
+  READY_BY = 'READY_BY',
+  PICKUP_AT = 'PICKUP_AT',
+}
+
+export enum ScheduleNegotiationStatus {
+  NONE = 'NONE',
+  CONFIRMED = 'CONFIRMED',
+  ALTERNATIVE_PROPOSED = 'ALTERNATIVE_PROPOSED',
+  CUSTOMER_ACCEPTED = 'CUSTOMER_ACCEPTED',
+}
+
+export enum PaymentMethod {
+  CASH_AT_SHOP = 'CASH_AT_SHOP',
+  UPI_DEMO = 'UPI_DEMO',
+}
+
+export enum PaymentStatus {
+  PAY_AT_SHOP = 'PAY_AT_SHOP',
+  DEMO_PENDING = 'DEMO_PENDING',
+  DEMO_PAID = 'DEMO_PAID',
+  DEMO_FAILED = 'DEMO_FAILED',
+  VOIDED = 'VOIDED',
+}
+
+export enum OrderItemKind {
+  CATALOG = 'CATALOG',
+  CUSTOM_TEXT = 'CUSTOM_TEXT',
+}
+
+export enum OrderItemApprovalStatus {
+  CONFIRMED = 'CONFIRMED',
+  PENDING_MERCHANT = 'PENDING_MERCHANT',
+  AVAILABLE_QUOTED = 'AVAILABLE_QUOTED',
+  UNAVAILABLE = 'UNAVAILABLE',
+  CUSTOMER_REMOVED = 'CUSTOMER_REMOVED',
+}
+
+export enum SupportTicketStatus {
+  OPEN = 'OPEN',
+  IN_REVIEW = 'IN_REVIEW',
+  RESOLVED = 'RESOLVED',
+  CLOSED = 'CLOSED',
+}
+
 export interface CitySummary {
   id: string;
   name: string;
@@ -39,7 +84,13 @@ export interface CitySummary {
 export interface UserSummary {
   id: string;
   email: string;
+  phone?: string | null;
   fullName: string;
+  addressLine?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  profileNote?: string | null;
   role: UserRole;
   isActive?: boolean;
   createdAt: string;
@@ -97,10 +148,15 @@ export interface ShopSummary {
 export interface OrderItemSummary {
   id: string;
   orderId: string;
-  productId: string;
+  productId: string | null;
   productNameSnapshot: string;
   unitPriceMinor: number;
   quantity: number;
+  itemKind?: OrderItemKind;
+  customText?: string | null;
+  requestedQuantityText?: string | null;
+  approvalStatus?: OrderItemApprovalStatus;
+  merchantNote?: string | null;
 }
 
 export interface OrderSummary {
@@ -109,6 +165,7 @@ export interface OrderSummary {
   customerId: string;
   customerName?: string;
   customerEmail?: string;
+  customerPhone?: string | null;
   shopId: string;
   shopName?: string;
   shopAddress?: string;
@@ -118,8 +175,21 @@ export interface OrderSummary {
   pickupWindowLabel: string;
   pickupWindowStart: string;
   pickupWindowEnd: string;
+  scheduleMode?: ScheduleMode;
+  requestedTime?: string | null;
+  confirmedTime?: string | null;
+  proposedTime?: string | null;
+  proposedWindowLabel?: string | null;
+  scheduleStatus?: ScheduleNegotiationStatus;
+  scheduleProposalReason?: string | null;
+  requiresCustomerConfirmation?: boolean;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  paymentReference?: string | null;
+  paymentSimulatedNotice?: string | null;
   totalMinor: number;
   notes: string | null;
+  rejectionReason?: string | null;
   createdAt: string;
   items: OrderItemSummary[];
 }
@@ -320,4 +390,89 @@ export interface HealthResponse {
   status: 'ok' | 'degraded';
   service: string;
   timestamp: string;
+}
+
+export interface ParsedShoppingListItem {
+  id: string;
+  rawText: string;
+  normalizedName: string;
+  shopHint?: string | null;
+  quantity: number;
+  unit: string | null;
+  attributes: string | null;
+  orderQuantity: number;
+}
+
+export interface CatalogSuggestionItem {
+  product: ProductSummary;
+  shopId: string;
+  shopName: string;
+  shopNeighborhood: string;
+  shopCityId: string;
+  shopIsOpen: boolean;
+  distanceKm?: number;
+}
+
+export interface RequestOtpResponse {
+  message: string;
+  identifier: string;
+  channel: 'EMAIL' | 'PHONE';
+  mode: 'DEMO_LOCAL' | 'DISABLED';
+  expiresInSeconds: number;
+  demoOtp?: string;
+}
+
+export interface NotificationSummary {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  message: string;
+  orderId: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface ActivityLogRecord {
+  id: string;
+  actorId: string | null;
+  actorEmail: string | null;
+  actorRole: UserRole | null;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface SupportTicketRecord {
+  id: string;
+  userId: string;
+  userName?: string;
+  userEmail?: string;
+  orderId: string | null;
+  orderNumber?: string | null;
+  subject: string;
+  message: string;
+  status: SupportTicketStatus;
+  adminNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminPaymentRecord {
+  orderId: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  shopId: string;
+  shopName: string;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  paymentReference: string | null;
+  totalMinor: number;
+  isSimulated: boolean;
+  simulatedLabel: string;
+  orderStatus: OrderStatus;
+  createdAt: string;
 }

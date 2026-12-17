@@ -1,9 +1,11 @@
 'use client';
 
 import {
+  ActivityLogRecord,
   AdminAnalyticsData,
   AdminOrderRecord,
   AdminOverviewMetrics,
+  AdminPaymentRecord,
   AdminProductRecord,
   AdminShopDetail,
   AdminShopRecord,
@@ -11,8 +13,11 @@ import {
   AdminUserRecord,
   OrderStatus,
   PaginatedResponse,
+  PaymentMethod,
   ProductModerationStatus,
   ShopStatus,
+  SupportTicketRecord,
+  SupportTicketStatus,
   UserRole,
 } from '@quickpick/shared-types';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -22,6 +27,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import {
   BarChartIcon,
+  BellIcon,
   SearchIcon,
   ShieldIcon,
   ShoppingBagIcon,
@@ -32,20 +38,29 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState, ErrorBanner } from '@/components/ui/StatePanels';
 import { formatPriceMinor } from '@/data/demo-customer-data';
 import {
+  fetchAdminActivityLogs,
   fetchAdminAnalytics,
   fetchAdminOrders,
   fetchAdminOverview,
+  fetchAdminPayments,
   fetchAdminProducts,
   fetchAdminShopDetail,
   fetchAdminShops,
+  fetchAdminSupportTickets,
   fetchAdminUserDetail,
   fetchAdminUsers,
   moderateAdminProduct,
   updateAdminShopStatus,
+  updateAdminSupportTicket,
   updateAdminUserStatus,
 } from '@/lib/api';
 import { AdminAnalyticsView } from './AdminAnalyticsView';
 import { AdminConfirmDialog, AdminConfirmState } from './AdminConfirmDialog';
+import {
+  AdminActivityPanel,
+  AdminPaymentsPanel,
+  AdminSupportTicketsPanel,
+} from './AdminCrmPanels';
 import {
   AdminOrderDetailDialog,
   AdminShopDetailDialog,
@@ -56,9 +71,18 @@ import {
   SHOP_STATUS_BADGE,
 } from './AdminDetailDialogs';
 
-type AdminTab = 'overview' | 'shops' | 'users' | 'orders' | 'products' | 'analytics';
+type AdminTab =
+  | 'overview'
+  | 'shops'
+  | 'users'
+  | 'orders'
+  | 'payments'
+  | 'support'
+  | 'activity'
+  | 'products'
+  | 'analytics';
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 12;
 
 /** Full Admin Governance Console with PostgreSQL oversight, moderation, and analytics. */
 export function AdminDashboard() {
@@ -101,6 +125,18 @@ export function AdminDashboard() {
   const [productModFilter, setProductModFilter] = useState<string>('ALL');
   const [productPage, setProductPage] = useState(1);
 
+  // CRM Payments, Support, Activity state
+  const [paymentsPageData, setPaymentsPageData] =
+    useState<PaginatedResponse<AdminPaymentRecord> | null>(null);
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<string>('ALL');
+  const [paymentPage, setPaymentPage] = useState(1);
+  const [ticketsPageData, setTicketsPageData] =
+    useState<PaginatedResponse<SupportTicketRecord> | null>(null);
+  const [ticketPage, setTicketPage] = useState(1);
+  const [activityPageData, setActivityPageData] =
+    useState<PaginatedResponse<ActivityLogRecord> | null>(null);
+  const [activityPage, setActivityPage] = useState(1);
+
   // Global feedback, loading, detail modals, confirm modal
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -129,6 +165,9 @@ export function AdminDashboard() {
           usersRes,
           ordersRes,
           productsRes,
+          paymentsRes,
+          ticketsRes,
+          activityRes,
         ] = await Promise.all([
           fetchAdminOverview(authToken),
           fetchAdminAnalytics(authToken),
@@ -167,6 +206,22 @@ export function AdminDashboard() {
             page: productPage,
             pageSize: PAGE_SIZE,
           }),
+          fetchAdminPayments(authToken, {
+            paymentMethod:
+              paymentMethodFilter !== 'ALL'
+                ? (paymentMethodFilter as PaymentMethod)
+                : undefined,
+            page: paymentPage,
+            pageSize: PAGE_SIZE,
+          }),
+          fetchAdminSupportTickets(authToken, {
+            page: ticketPage,
+            pageSize: PAGE_SIZE,
+          }),
+          fetchAdminActivityLogs(authToken, {
+            page: activityPage,
+            pageSize: PAGE_SIZE,
+          }),
         ]);
 
         setOverview(overviewRes);
@@ -175,6 +230,9 @@ export function AdminDashboard() {
         setUsersPageData(usersRes);
         setOrdersPageData(ordersRes);
         setProductsPageData(productsRes);
+        setPaymentsPageData(paymentsRes);
+        setTicketsPageData(ticketsRes);
+        setActivityPageData(activityRes);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load admin console data.');
       } finally {
@@ -183,18 +241,22 @@ export function AdminDashboard() {
       }
     },
     [
+      activityPage,
       authToken,
       orderDateFrom,
       orderDateTo,
       orderPage,
       orderSearch,
       orderStatusFilter,
+      paymentMethodFilter,
+      paymentPage,
       productModFilter,
       productPage,
       productSearch,
       shopPage,
       shopSearch,
       shopStatusFilter,
+      ticketPage,
       userPage,
       userRoleFilter,
       userSearch,
@@ -324,28 +386,36 @@ export function AdminDashboard() {
     icon: React.ReactNode;
     badge?: number;
   }> = [
-    { id: 'overview', label: 'Overview', icon: <ShieldIcon className="h-4 w-4" /> },
-    {
-      id: 'shops',
-      label: 'Shop Approvals',
-      icon: <StoreIcon className="h-4 w-4" />,
-      badge: overview?.pendingShops,
-    },
-    { id: 'users', label: 'Merchants & Users', icon: <UsersIcon className="h-4 w-4" /> },
-    {
-      id: 'orders',
-      label: 'Orders',
-      icon: <ShoppingBagIcon className="h-4 w-4" />,
-      badge: overview?.todayOrdersCount,
-    },
-    {
-      id: 'products',
-      label: 'Product Moderation',
-      icon: <ShoppingBagIcon className="h-4 w-4" />,
-      badge: overview?.rejectedProducts,
-    },
-    { id: 'analytics', label: 'Analytics', icon: <BarChartIcon className="h-4 w-4" /> },
-  ];
+      { id: 'overview', label: 'Overview', icon: <ShieldIcon className="h-4 w-4" /> },
+      {
+        id: 'shops',
+        label: 'Shop Approvals',
+        icon: <StoreIcon className="h-4 w-4" />,
+        badge: overview?.pendingShops,
+      },
+      { id: 'users', label: 'Merchants & Users', icon: <UsersIcon className="h-4 w-4" /> },
+      {
+        id: 'orders',
+        label: 'Orders',
+        icon: <ShoppingBagIcon className="h-4 w-4" />,
+        badge: overview?.todayOrdersCount,
+      },
+      { id: 'payments', label: 'Payments & UPI Demo', icon: <ShieldIcon className="h-4 w-4" /> },
+      {
+        id: 'support',
+        label: 'Support',
+        icon: <BellIcon className="h-4 w-4" />,
+        badge: ticketsPageData?.items.filter((t) => t.status === SupportTicketStatus.OPEN).length,
+      },
+      { id: 'activity', label: 'Activity Log', icon: <BarChartIcon className="h-4 w-4" /> },
+      {
+        id: 'products',
+        label: 'Product Moderation',
+        icon: <ShoppingBagIcon className="h-4 w-4" />,
+        badge: overview?.rejectedProducts,
+      },
+      { id: 'analytics', label: 'Analytics', icon: <BarChartIcon className="h-4 w-4" /> },
+    ];
 
   if (loading && !overview) {
     return (
@@ -393,11 +463,10 @@ export function AdminDashboard() {
                   type="button"
                   data-testid={`admin-nav-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${
-                    active
-                      ? 'bg-brand-soft font-semibold text-brand-soft-fg'
-                      : 'text-fg-secondary hover:bg-surface-muted hover:text-fg'
-                  }`}
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${active
+                    ? 'bg-brand-soft font-semibold text-brand-soft-fg'
+                    : 'text-fg-secondary hover:bg-surface-muted hover:text-fg'
+                    }`}
                 >
                   <span className="flex items-center gap-2.5">
                     {tab.icon}
@@ -445,11 +514,10 @@ export function AdminDashboard() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                    active
-                      ? 'bg-brand text-white'
-                      : 'border border-border bg-surface text-fg-secondary'
-                  }`}
+                  className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition ${active
+                    ? 'bg-brand text-white'
+                    : 'border border-border bg-surface text-fg-secondary'
+                    }`}
                 >
                   {tab.label}
                   {tab.badge !== undefined && tab.badge > 0 ? ` (${tab.badge})` : ''}
@@ -475,51 +543,65 @@ export function AdminDashboard() {
         {activeTab === 'overview' && overview && (
           <div className="space-y-6" data-testid="admin-overview-panel">
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <Card className="p-5" data-testid="admin-metric-customers">
-                <div className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
-                  Customers & Merchants
+              <Card
+                className="flex h-full flex-col justify-between gap-3 p-5"
+                data-testid="admin-metric-customers"
+              >
+                <div className="whitespace-nowrap text-xs font-bold uppercase tracking-wider text-fg-muted">
+                  Users & Merchants
                 </div>
-                <div className="mt-2 text-2xl font-extrabold text-fg">
+                <div className="text-2xl font-extrabold leading-tight text-fg">
                   {overview.totalCustomers} <span className="text-sm font-semibold text-fg-muted">cust</span>{' '}
                   · {overview.totalMerchants} <span className="text-sm font-semibold text-fg-muted">merch</span>
                 </div>
-                <div className="mt-1 text-xs text-fg-secondary">
+                <div className="text-xs text-fg-secondary">
                   {overview.activeUsers} active · {overview.suspendedUsers} suspended
                 </div>
               </Card>
 
-              <Card className="p-5" data-testid="admin-metric-shops">
-                <div className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+              <Card
+                className="flex h-full flex-col justify-between gap-3 p-5"
+                data-testid="admin-metric-shops"
+              >
+                <div className="whitespace-nowrap text-xs font-bold uppercase tracking-wider text-fg-muted">
                   Platform Shops ({overview.totalShops})
                 </div>
-                <div className="mt-2 text-2xl font-extrabold text-fg">
+                <div className="text-2xl font-extrabold leading-tight text-fg">
                   {overview.approvedShops} Approved
                 </div>
-                <div className="mt-1 text-xs text-fg-secondary">
+                <div className="text-xs text-fg-secondary">
                   {overview.pendingShops} pending · {overview.suspendedShops} suspended ·{' '}
                   {overview.rejectedShops} rejected
                 </div>
               </Card>
 
-              <Card className="p-5" data-testid="admin-metric-orders">
-                <div className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+              <Card
+                className="flex h-full flex-col justify-between gap-3 p-5"
+                data-testid="admin-metric-orders"
+              >
+                <div className="whitespace-nowrap text-xs font-bold uppercase tracking-wider text-fg-muted">
                   Total Orders ({overview.todayOrdersCount} Today)
                 </div>
-                <div className="mt-2 text-2xl font-extrabold text-fg">{overview.totalOrders}</div>
-                <div className="mt-1 text-xs text-fg-secondary">
+                <div className="text-2xl font-extrabold leading-tight text-fg">
+                  {overview.totalOrders}
+                </div>
+                <div className="text-xs text-fg-secondary">
                   {overview.completedOrdersCount} completed · {overview.cancelledOrRejectedOrdersCount}{' '}
                   cancelled/rejected
                 </div>
               </Card>
 
-              <Card className="p-5" data-testid="admin-metric-sales">
-                <div className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
-                  Pay-at-Pickup Order Total
+              <Card
+                className="flex h-full flex-col justify-between gap-3 p-5"
+                data-testid="admin-metric-sales"
+              >
+                <div className="whitespace-nowrap text-xs font-bold uppercase tracking-wider text-fg-muted">
+                  Pay-at-Pickup Total
                 </div>
-                <div className="mt-2 text-2xl font-extrabold text-fg">
+                <div className="text-2xl font-extrabold leading-tight text-fg">
                   {formatPriceMinor(overview.platformOrderTotalMinor)}
                 </div>
-                <div className="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
+                <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                   {formatPriceMinor(overview.pickedUpOrderTotalMinor)} picked up · Today:{' '}
                   {formatPriceMinor(overview.todayOrderTotalMinor)}
                 </div>
@@ -534,7 +616,7 @@ export function AdminDashboard() {
                     Review merchant onboarding applications before making stores visible to customers
                   </p>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => setActiveTab('shops')}>
+                <Button variant="outline" size="sm" onClick={() => setActiveTab('shops')}>
                   Manage all shops →
                 </Button>
               </div>
@@ -662,7 +744,7 @@ export function AdminDashboard() {
                               <td className="py-3.5 text-right whitespace-nowrap">
                                 <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
                                   <Button
-                                    variant="ghost"
+                                    variant="outline"
                                     size="sm"
                                     onClick={() => {
                                       if (!authToken) return;
@@ -710,17 +792,17 @@ export function AdminDashboard() {
                                   )}
                                   {(shop.status === ShopStatus.SUSPENDED ||
                                     shop.status === ShopStatus.REJECTED) && (
-                                    <Button
-                                      variant="secondary"
-                                      size="sm"
-                                      data-testid={`reactivate-shop-${shop.id}`}
-                                      onClick={() =>
-                                        requestShopStatusChange(shop, ShopStatus.APPROVED)
-                                      }
-                                    >
-                                      Reactivate
-                                    </Button>
-                                  )}
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        data-testid={`reactivate-shop-${shop.id}`}
+                                        onClick={() =>
+                                          requestShopStatusChange(shop, ShopStatus.APPROVED)
+                                        }
+                                      >
+                                        Reactivate
+                                      </Button>
+                                    )}
                                 </div>
                               </td>
                             </tr>
@@ -835,7 +917,7 @@ export function AdminDashboard() {
                             <td className="py-3.5 text-right">
                               <div className="inline-flex flex-wrap justify-end gap-1.5">
                                 <Button
-                                  variant="ghost"
+                                  variant="outline"
                                   size="sm"
                                   onClick={() => {
                                     if (!authToken) return;
@@ -981,7 +1063,7 @@ export function AdminDashboard() {
                               </td>
                               <td className="py-3.5 text-right">
                                 <Button
-                                  variant="ghost"
+                                  variant="outline"
                                   size="sm"
                                   onClick={() => setInspectedOrder(ord)}
                                 >
@@ -1172,6 +1254,38 @@ export function AdminDashboard() {
 
         {/* ANALYTICS TAB */}
         {activeTab === 'analytics' && analytics && <AdminAnalyticsView data={analytics} />}
+
+        {/* PAYMENTS TAB */}
+        {activeTab === 'payments' && (
+          <AdminPaymentsPanel
+            data={paymentsPageData}
+            paymentMethodFilter={paymentMethodFilter}
+            onMethodFilterChange={(v) => {
+              setPaymentMethodFilter(v);
+              setPaymentPage(1);
+            }}
+            onPageChange={setPaymentPage}
+          />
+        )}
+
+        {/* SUPPORT TICKETS TAB */}
+        {activeTab === 'support' && (
+          <AdminSupportTicketsPanel
+            data={ticketsPageData}
+            onUpdateTicket={async (ticketId, status, adminNotes) => {
+              if (!authToken) return;
+              await updateAdminSupportTicket(authToken, ticketId, { status, adminNotes });
+              setFeedback('Support ticket updated.');
+              await loadCoreData(true);
+            }}
+            onPageChange={setTicketPage}
+          />
+        )}
+
+        {/* ACTIVITY LOG TAB */}
+        {activeTab === 'activity' && (
+          <AdminActivityPanel data={activityPageData} onPageChange={setActivityPage} />
+        )}
       </div>
 
       <AdminConfirmDialog

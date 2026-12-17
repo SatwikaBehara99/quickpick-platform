@@ -1,12 +1,24 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
   ProductModerationStatus,
   ShopStatus,
+  SupportTicketStatus,
   UserRole,
 } from '@quickpick/shared-types';
 import { Type } from 'class-transformer';
-import { IsEnum, IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class AdminPaginationQueryDto {
   @ApiPropertyOptional()
@@ -96,4 +108,36 @@ export class AdminProductsQueryDto extends AdminPaginationQueryDto {
   @IsOptional()
   @IsString()
   category?: string;
+}
+
+export class AdminPaymentsQueryDto extends AdminPaginationQueryDto {
+  @ApiPropertyOptional({ enum: PaymentMethod })
+  @IsOptional()
+  @IsEnum(PaymentMethod)
+  paymentMethod?: PaymentMethod;
+
+  @ApiPropertyOptional({ enum: PaymentStatus })
+  @IsOptional()
+  @IsEnum(PaymentStatus)
+  paymentStatus?: PaymentStatus;
+}
+
+export class AdminSupportTicketsQueryDto extends AdminPaginationQueryDto {
+  @ApiPropertyOptional({ enum: SupportTicketStatus })
+  @IsOptional()
+  @IsEnum(SupportTicketStatus)
+  status?: SupportTicketStatus;
+}
+
+export class UpdateSupportTicketDto {
+  @ApiPropertyOptional({ enum: SupportTicketStatus })
+  @IsOptional()
+  @IsEnum(SupportTicketStatus)
+  status?: SupportTicketStatus;
+
+  @ApiPropertyOptional({ example: 'Confirmed with shop owner and updated customer.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  adminNotes?: string;
 }

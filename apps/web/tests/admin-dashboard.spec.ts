@@ -8,6 +8,8 @@ const SCREENSHOT_DIR =
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+
 async function setTheme(page: Page, target: 'light' | 'dark') {
   const isDark = await page.evaluate(() =>
     document.documentElement.classList.contains('dark'),
@@ -52,7 +54,7 @@ test.describe('Quick Pick Admin Dashboard QA', () => {
     });
 
     // Seed a pending shop application + a completed pre-order so Admin tables and analytics show real PostgreSQL activity
-    const custLogin = await request.post('http://localhost:4000/api/auth/login', {
+    const custLogin = await request.post(`${API_BASE}/auth/login`, {
       data: { email: 'customer@quickpick.local', password: 'QuickPick@2026' },
     });
     expect(custLogin.ok()).toBe(true);
@@ -60,7 +62,7 @@ test.describe('Quick Pick Admin Dashboard QA', () => {
       accessToken: string;
     };
 
-    const seedOrderRes = await request.post('http://localhost:4000/api/orders', {
+    const seedOrderRes = await request.post(`${API_BASE}/orders`, {
       headers: { Authorization: `Bearer ${customerToken}` },
       data: {
         shopId: 'shop-roast-ritual',
@@ -77,7 +79,7 @@ test.describe('Quick Pick Admin Dashboard QA', () => {
       pickupCode: string;
     };
 
-    const merchLogin = await request.post('http://localhost:4000/api/auth/login', {
+    const merchLogin = await request.post(`${API_BASE}/auth/login`, {
       data: { email: 'roaster@quickpick.local', password: 'QuickPick@2026' },
     });
     expect(merchLogin.ok()).toBe(true);
@@ -85,19 +87,24 @@ test.describe('Quick Pick Admin Dashboard QA', () => {
       accessToken: string;
     };
 
+    let confirmedOtp = '';
     for (const nextStatus of ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP']) {
-      await request.patch(`http://localhost:4000/api/orders/${seededOrder.id}/status`, {
+      const stRes = await request.patch(`${API_BASE}/orders/${seededOrder.id}/status`, {
         headers: { Authorization: `Bearer ${merchantToken}` },
         data: { status: nextStatus },
       });
+      if (nextStatus === 'CONFIRMED') {
+        const body = (await stRes.json()) as { pickupCode: string };
+        confirmedOtp = body.pickupCode;
+      }
     }
-    await request.post('http://localhost:4000/api/orders/merchant/verify-pickup', {
+    await request.post(`${API_BASE}/orders/merchant/verify-pickup`, {
       headers: { Authorization: `Bearer ${merchantToken}` },
-      data: { pickupCode: seededOrder.pickupCode, shopId: 'shop-roast-ritual' },
+      data: { pickupCode: confirmedOtp, shopId: 'shop-roast-ritual' },
     });
 
     const shopName = `Playwright Spice Pantry ${Date.now()}`;
-    const createShopRes = await request.post('http://localhost:4000/api/shops', {
+    const createShopRes = await request.post(`${API_BASE}/shops`, {
       headers: { Authorization: `Bearer ${merchantToken}` },
       data: {
         cityId: 'bengaluru',
@@ -159,6 +166,9 @@ test.describe('Quick Pick Admin Dashboard QA', () => {
     // 3. Shop Approval -> Suspension -> Reactivation
     await page.getByTestId('admin-nav-shops').click();
     await expect(page.getByTestId('admin-shops-panel')).toBeVisible();
+    await page
+      .getByPlaceholder('Search shop, category, city, or merchant...')
+      .fill(pendingShop.name);
 
     const shopRow = page.getByTestId(`admin-shop-row-${pendingShop.id}`);
     await expect(shopRow).toContainText('Pending Review');
@@ -185,6 +195,9 @@ test.describe('Quick Pick Admin Dashboard QA', () => {
     // 4. Merchants & Users Account Inspection
     await page.getByTestId('admin-nav-users').click();
     await expect(page.getByTestId('admin-users-panel')).toBeVisible();
+    await page
+      .getByPlaceholder('Search account name or email...')
+      .fill('customer@quickpick.local');
     await expect(page.getByTestId('admin-user-row-customer@quickpick.local')).toBeVisible();
     await setTheme(page, 'light');
     await page.screenshot({

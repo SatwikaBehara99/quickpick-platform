@@ -2,10 +2,13 @@ import { PickupSlot, ShopCategory } from '@/types/customer';
 
 export const SHOP_CATEGORIES: ShopCategory[] = [
   'All',
+  'Food & Tiffins',
+  'Sweets & Snacks',
   'Bakery',
-  'Coffee',
   'Grocery',
   'Pharmacy',
+  'Stationery & Daily Needs',
+  'Coffee',
   'Produce',
   'Specialty',
 ];

@@ -95,7 +95,7 @@ describe('OrdersService', () => {
     });
 
     expect(order.totalMinor).toBe(22000 * 2 + 16500);
-    expect(order.pickupCode).toMatch(/^\d{6}$/);
+    expect(order.pickupCode).toBe('••••••');
     expect(order.status).toBe(OrderStatus.PENDING);
   });
 
@@ -272,13 +272,13 @@ describe('OrdersService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('masks unverified pickupCode for merchant views until PICKED_UP while keeping it visible to customer', async () => {
+  it('masks pickupCode for both customer and merchant while PENDING and reveals it to both once accepted', async () => {
     const sampleOrder = {
       id: 'ord-masked',
       orderNumber: 'QP-20261209-1001',
       customerId: 'cust-1',
       shopId: 'shop-1',
-      status: OrderStatus.READY_FOR_PICKUP,
+      status: OrderStatus.PENDING,
       pickupCode: '749201',
       pickupWindowLabel: 'In 20 mins',
       pickupWindowStart: new Date('2026-12-09T10:00:00Z'),
@@ -286,7 +286,7 @@ describe('OrdersService', () => {
       totalMinor: 22000,
       notes: null,
       createdAt: new Date('2026-12-09T09:40:00Z'),
-      customer: { fullName: 'Customer', email: 'c@quickpick.local' },
+      customer: { fullName: 'Customer', email: 'c@quickpick.local', phone: '+919876543210' },
       shop: { ownerId: 'merch-1', name: 'Bakery', address: '100ft', pickupInstructions: 'Counter' },
       items: [],
     };
@@ -295,22 +295,108 @@ describe('OrdersService', () => {
       .fn()
       .mockResolvedValue(sampleOrder);
 
-    const merchList = await ordersService.listMerchantOrders('merch-1');
-    expect(merchList[0]?.pickupCode).toBe('••••••');
+    const merchListPending = await ordersService.listMerchantOrders('merch-1');
+    expect(merchListPending[0]?.pickupCode).toBe('••••••');
 
-    const merchDetail = await ordersService.getOrderById('ord-masked', {
+    const custListPending = await ordersService.listCustomerOrders('cust-1');
+    expect(custListPending[0]?.pickupCode).toBe('••••••');
+
+    const merchDetailPending = await ordersService.getOrderById('ord-masked', {
       userId: 'merch-1',
       email: 'm@quickpick.local',
       role: UserRole.MERCHANT,
     });
-    expect(merchDetail.pickupCode).toBe('••••••');
+    expect(merchDetailPending.pickupCode).toBe('••••••');
 
-    const custDetail = await ordersService.getOrderById('ord-masked', {
+    const custDetailPending = await ordersService.getOrderById('ord-masked', {
       userId: 'cust-1',
       email: 'c@quickpick.local',
       role: UserRole.CUSTOMER,
     });
-    expect(custDetail.pickupCode).toBe('749201');
+    expect(custDetailPending.pickupCode).toBe('••••••');
+
+    const readyOrder = { ...sampleOrder, status: OrderStatus.READY_FOR_PICKUP };
+    mockPrisma.order.findMany.mockResolvedValue([readyOrder]);
+    (mockPrisma.order as unknown as { findUnique?: jest.Mock }).findUnique = jest
+      .fn()
+      .mockResolvedValue(readyOrder);
+
+    const merchListReady = await ordersService.listMerchantOrders('merch-1');
+    expect(merchListReady[0]?.pickupCode).toBe('749201');
+
+    const merchDetailReady = await ordersService.getOrderById('ord-masked', {
+      userId: 'merch-1',
+      email: 'm@quickpick.local',
+      role: UserRole.MERCHANT,
+    });
+    expect(merchDetailReady.pickupCode).toBe('749201');
+
+    const custDetailReady = await ordersService.getOrderById('ord-masked', {
+      userId: 'cust-1',
+      email: 'c@quickpick.local',
+      role: UserRole.CUSTOMER,
+    });
+    expect(custDetailReady.pickupCode).toBe('749201');
+  });
+
+  it('requires rejectionReason when rejecting and exposes reason on rejected order', async () => {
+    txMock.order.findUnique.mockResolvedValueOnce({
+      id: 'ord-rej-1',
+      orderNumber: 'QP-20261216-9001',
+      customerId: 'cust-1',
+      shopId: 'shop-1',
+      status: OrderStatus.PENDING,
+      pickupCode: '123456',
+      shop: { ownerId: 'merch-1', name: 'Bakery', address: 'Rd', pickupInstructions: 'Counter' },
+      items: [{ id: 'oi-1', orderId: 'ord-rej-1', productId: 'p1', productNameSnapshot: 'Loaf', unitPriceMinor: 10000, quantity: 1 }],
+    });
+
+    await expect(
+      ordersService.updateOrderStatus('ord-rej-1', 'merch-1', {
+        status: OrderStatus.REJECTED,
+        rejectionReason: '   ',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(txMock.order.updateMany).not.toHaveBeenCalled();
+
+    txMock.order.findUnique
+      .mockResolvedValueOnce({
+        id: 'ord-rej-2',
+        orderNumber: 'QP-20261216-9002',
+        customerId: 'cust-1',
+        shopId: 'shop-1',
+        status: OrderStatus.PENDING,
+        pickupCode: '123456',
+        shop: { ownerId: 'merch-1', name: 'Bakery', address: 'Rd', pickupInstructions: 'Counter' },
+        items: [{ id: 'oi-1', orderId: 'ord-rej-2', productId: 'p1', productNameSnapshot: 'Loaf', unitPriceMinor: 10000, quantity: 1 }],
+      })
+      .mockResolvedValueOnce({
+        id: 'ord-rej-2',
+        orderNumber: 'QP-20261216-9002',
+        customerId: 'cust-1',
+        shopId: 'shop-1',
+        status: OrderStatus.REJECTED,
+        pickupCode: '123456',
+        pickupWindowLabel: 'In 20 mins',
+        pickupWindowStart: new Date('2026-12-16T10:00:00Z'),
+        pickupWindowEnd: new Date('2026-12-16T10:30:00Z'),
+        totalMinor: 10000,
+        notes: null,
+        rejectionReason: 'Fresh batch finished for today.',
+        createdAt: new Date('2026-12-16T09:40:00Z'),
+        customer: { fullName: 'Customer', email: 'c@quickpick.local', phone: '+919876543210' },
+        shop: { name: 'Bakery', address: 'Rd', pickupInstructions: 'Counter' },
+        items: [],
+      });
+    txMock.order.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const rejected = await ordersService.updateOrderStatus('ord-rej-2', 'merch-1', {
+      status: OrderStatus.REJECTED,
+      rejectionReason: 'Fresh batch finished for today.',
+    });
+    expect(rejected.status).toBe(OrderStatus.REJECTED);
+    expect(rejected.rejectionReason).toBe('Fresh batch finished for today.');
+    expect(rejected.pickupCode).toBe('••••••');
   });
 
   it('prevents concurrent duplicate order transitions and double stock restoration', async () => {
@@ -326,6 +412,7 @@ describe('OrdersService', () => {
     await expect(
       ordersService.updateOrderStatus('ord-race', 'merch-1', {
         status: OrderStatus.REJECTED,
+        rejectionReason: 'Out of stock',
       }),
     ).rejects.toThrow(ConflictException);
     expect(txMock.product.update).not.toHaveBeenCalled();
@@ -407,5 +494,78 @@ describe('OrdersService', () => {
       BadRequestException,
     );
     expect(txMock.product.update).not.toHaveBeenCalled();
+  });
+
+  it('sends customer pickup-completion notification on valid OTP verification and never on failed verification', async () => {
+    const mockNotifications = {
+      createNotification: jest.fn().mockResolvedValue(undefined),
+      recordActivity: jest.fn().mockResolvedValue(undefined),
+    };
+    const serviceWithNotifs = new OrdersService(
+      mockPrisma as never,
+      mockNotifications as never,
+    );
+
+    mockPrisma.order.findMany.mockResolvedValueOnce([]);
+    await expect(
+      serviceWithNotifs.verifyPickupByCode('merch-1', { pickupCode: '000000' }),
+    ).rejects.toThrow('No order found');
+    expect(mockNotifications.createNotification).not.toHaveBeenCalled();
+
+    const readyRecord = {
+      id: 'ord-verify-1',
+      orderNumber: 'QP-20261217-7777',
+      customerId: 'cust-1',
+      shopId: 'shop-1',
+      status: OrderStatus.READY_FOR_PICKUP,
+      pickupCode: '615174',
+      pickupWindowLabel: 'Ready By 17:00',
+      pickupWindowStart: new Date('2026-12-17T10:00:00Z'),
+      pickupWindowEnd: new Date('2026-12-17T10:30:00Z'),
+      totalMinor: 12000,
+      notes: null,
+      createdAt: new Date('2026-12-17T09:00:00Z'),
+      customer: { fullName: 'Customer', email: 'c@quickpick.local', phone: '+919876543210' },
+      shop: {
+        ownerId: 'merch-1',
+        name: 'Sri Kanaka Mahalakshmi Tiffins',
+        address: 'MG Road',
+        pickupInstructions: 'Counter',
+        status: ShopStatus.APPROVED,
+      },
+      items: [],
+    };
+    mockPrisma.order.findMany.mockResolvedValueOnce([readyRecord]);
+    txMock.order.findUnique
+      .mockResolvedValueOnce(readyRecord)
+      .mockResolvedValueOnce({ ...readyRecord, status: OrderStatus.PICKED_UP });
+    txMock.order.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const completed = await serviceWithNotifs.verifyPickupByCode('merch-1', {
+      pickupCode: '615174',
+    });
+
+    expect(completed.status).toBe(OrderStatus.PICKED_UP);
+    expect(mockNotifications.createNotification).toHaveBeenCalledTimes(1);
+    expect(mockNotifications.createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'cust-1',
+        type: 'ORDER_PICKED_UP',
+        title: 'Your order has been successfully delivered.',
+        orderId: 'ord-verify-1',
+      }),
+    );
+
+    mockNotifications.createNotification.mockClear();
+    const confirmedRecord = { ...readyRecord, status: OrderStatus.CONFIRMED };
+    txMock.order.findUnique
+      .mockResolvedValueOnce(confirmedRecord)
+      .mockResolvedValueOnce({ ...confirmedRecord, status: OrderStatus.PREPARING });
+    txMock.order.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    await serviceWithNotifs.updateOrderStatus('ord-verify-1', 'merch-1', {
+      status: OrderStatus.PREPARING,
+    });
+    expect(mockNotifications.createNotification).not.toHaveBeenCalled();
   });
 });

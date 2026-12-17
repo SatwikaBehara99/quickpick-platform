@@ -84,12 +84,16 @@ export default function MerchantOverviewScreen() {
     }
   };
 
-  const handleOrderTransition = async (orderId: string, nextStatus: OrderStatus) => {
+  const handleOrderTransition = async (
+    orderId: string,
+    nextStatus: OrderStatus,
+    rejectionReason?: string,
+  ) => {
     setActionError(null);
     setActionFeedback(null);
     setBusyOrderId(orderId);
     try {
-      const updated = await changeOrderStatus(orderId, nextStatus);
+      const updated = await changeOrderStatus(orderId, nextStatus, rejectionReason);
       setActionFeedback(`Order ${updated.orderNumber} updated to ${updated.status}.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Order transition failed.');
@@ -282,7 +286,7 @@ export default function MerchantOverviewScreen() {
                   order={order}
                   busy={busyOrderId === order.id}
                   onPressDetail={() => router.push(`/(merchant)/order/${order.id}`)}
-                  onTransition={(id, next) => void handleOrderTransition(id, next)}
+                  onTransition={(id, next, reason) => void handleOrderTransition(id, next, reason)}
                   onGoToVerify={() => router.push('/(merchant)/verify')}
                 />
               ))

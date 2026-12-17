@@ -30,6 +30,7 @@ export default function MerchantLoginScreen() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -146,23 +147,34 @@ export default function MerchantLoginScreen() {
 
           <View style={styles.field}>
             <Text style={[styles.label, { color: colors.fgSecondary }]}>Password</Text>
-            <TextInput
-              testID="merchant-login-password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              placeholder="••••••••"
-              placeholderTextColor={colors.fgMuted}
-              onSubmitEditing={() => void handleLogin()}
-              style={[
-                styles.input,
-                {
-                  color: colors.fg,
-                  backgroundColor: colors.surfaceMuted,
-                  borderColor: colors.borderStrong,
-                },
-              ]}
-            />
+            <View style={{ position: 'relative', justifyContent: 'center' }}>
+              <TextInput
+                testID="merchant-login-password"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPassword}
+                placeholder="••••••••"
+                placeholderTextColor={colors.fgMuted}
+                onSubmitEditing={() => void handleLogin()}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.fg,
+                    backgroundColor: colors.surfaceMuted,
+                    borderColor: colors.borderStrong,
+                    paddingRight: 64,
+                  },
+                ]}
+              />
+              <Pressable
+                onPress={() => setShowPassword((v) => !v)}
+                style={{ position: 'absolute', right: 12, paddingVertical: 6, paddingHorizontal: 4 }}
+              >
+                <Text style={{ color: colors.brand, fontSize: 12, fontWeight: '700' }}>
+                  {showPassword ? 'Hide' : 'Show'}
+                </Text>
+              </Pressable>
+            </View>
           </View>
 
           <MerchantButton

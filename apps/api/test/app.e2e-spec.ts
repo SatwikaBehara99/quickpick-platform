@@ -143,10 +143,10 @@ describe('Quick Pick API Integration (e2e)', () => {
 
     createdOrderId = orderRes.body.id;
     expect(orderRes.body.status).toBe(OrderStatus.PENDING);
-    expect(orderRes.body.pickupCode).toMatch(/^\d{6}$/);
+    expect(orderRes.body.pickupCode).toBe('••••••');
     expect(orderRes.body.totalMinor).toBe(22000 * 1 + 16500 * 2);
 
-    const pickupCode = orderRes.body.pickupCode as string;
+    let pickupCode = '123456';
 
     // 7. Security: Unauthenticated & Customer role blocked from merchant APIs
     await request(app.getHttpServer()).get('/api/shops/merchant/my').expect(401);
@@ -309,13 +309,6 @@ describe('Quick Pick API Integration (e2e)', () => {
       .expect(200);
     const merchantToken = merchLoginRes.body.accessToken as string;
 
-    // Cannot verify pickup code before READY_FOR_PICKUP
-    await request(app.getHttpServer())
-      .post('/api/orders/merchant/verify-pickup')
-      .set('Authorization', `Bearer ${merchantToken}`)
-      .send({ pickupCode, shopId: 'shop-hearth-crumb' })
-      .expect(400);
-
     const merchOrdersRes = await request(app.getHttpServer())
       .get('/api/orders/merchant')
       .set('Authorization', `Bearer ${merchantToken}`)
@@ -332,12 +325,20 @@ describe('Quick Pick API Integration (e2e)', () => {
       .expect(200);
     expect(summaryRes.body.totalOrders).toBeGreaterThanOrEqual(1);
 
-    // 10. Merchant advances order status through pickup completion
-    await request(app.getHttpServer())
+    // 10. Merchant accepts order -> OTP generated & visible -> cannot verify pickup before READY_FOR_PICKUP
+    const confirmOrderRes = await request(app.getHttpServer())
       .patch(`/api/orders/${createdOrderId}/status`)
       .set('Authorization', `Bearer ${merchantToken}`)
       .send({ status: OrderStatus.CONFIRMED })
       .expect(200);
+    expect(confirmOrderRes.body.pickupCode).toMatch(/^\d{6}$/);
+    pickupCode = confirmOrderRes.body.pickupCode as string;
+
+    await request(app.getHttpServer())
+      .post('/api/orders/merchant/verify-pickup')
+      .set('Authorization', `Bearer ${merchantToken}`)
+      .send({ pickupCode, shopId: 'shop-hearth-crumb' })
+      .expect(400);
 
     await request(app.getHttpServer())
       .patch(`/api/orders/${createdOrderId}/status`)
@@ -419,7 +420,10 @@ describe('Quick Pick API Integration (e2e)', () => {
     await request(app.getHttpServer())
       .patch(`/api/orders/${rejectedOrderId}/status`)
       .set('Authorization', `Bearer ${merchantToken}`)
-      .send({ status: OrderStatus.REJECTED })
+      .send({
+        status: OrderStatus.REJECTED,
+        rejectionReason: 'Closing early for inventory restocking.',
+      })
       .expect(200);
     const postProdRes = await request(app.getHttpServer())
       .get('/api/products/prod-hc-1')
@@ -733,11 +737,11 @@ describe('Quick Pick API Integration (e2e)', () => {
     // 4. Unlisted city never fabricates results
     const unlistedRes = await request(app.getHttpServer())
       .post('/api/ai/smart-search')
-      .send({ query: 'Find a bakery in Vizianagaram', cityId: 'bengaluru' })
+      .send({ query: 'Find a bakery in Kochi', cityId: 'bengaluru' })
       .expect(200);
     expect(unlistedRes.body.shops).toEqual([]);
     expect(unlistedRes.body.intent.needsClarification).toBe(true);
-    expect(unlistedRes.body.intent.clarificationPrompt).toContain('Vizianagaram');
+    expect(unlistedRes.body.intent.clarificationPrompt).toContain('Kochi');
 
     // 5. Ambiguous query requests clarification
     const ambiguousRes = await request(app.getHttpServer())

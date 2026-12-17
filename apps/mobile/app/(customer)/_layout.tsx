@@ -60,7 +60,7 @@ export default function CustomerTabsLayout() {
           title: cartCount > 0 ? `Cart (${cartCount})` : 'Cart',
           tabBarButtonTestID: 'tab-cart',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'bag' : 'bag-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'cart' : 'cart-outline'} size={20} color={color} />
           ),
         }}
       />
@@ -86,6 +86,7 @@ export default function CustomerTabsLayout() {
       />
       <Tabs.Screen name="shop/[id]" options={{ href: null }} />
       <Tabs.Screen name="order/[id]" options={{ href: null }} />
+      <Tabs.Screen name="list" options={{ href: null }} />
       <Tabs.Screen name="auth" options={{ href: null }} />
     </Tabs>
   );

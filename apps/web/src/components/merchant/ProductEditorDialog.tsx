@@ -62,7 +62,7 @@ export function ProductEditorDialog({
       setDescription('');
       setPriceInr('');
       setStockCount('10');
-      setUnitLabel('1 piece');
+      setUnitLabel('piece');
       setBadge('');
       setImageUrl('');
       setIsAvailable(true);
@@ -159,14 +159,14 @@ export function ProductEditorDialog({
         <div className="grid gap-3.5 sm:grid-cols-3">
           <Input
             id="prod-price"
-            label="Price (INR ₹)"
+            label="Unit Price (INR ₹)"
             type="number"
             min="1"
             step="0.5"
             required
             value={priceInr}
             onChange={(e) => setPriceInr(e.target.value)}
-            placeholder="180"
+            placeholder="20"
           />
           <Input
             id="prod-stock"
@@ -178,14 +178,34 @@ export function ProductEditorDialog({
             value={stockCount}
             onChange={(e) => setStockCount(e.target.value)}
           />
-          <Input
-            id="prod-unit"
-            label="Unit Label"
-            value={unitLabel}
-            onChange={(e) => setUnitLabel(e.target.value)}
-            placeholder="1 piece"
-          />
+          <div className="space-y-1.5">
+            <label htmlFor="prod-unit" className="block text-xs font-semibold text-fg-secondary">
+              Unit of Measurement
+            </label>
+            <input
+              id="prod-unit"
+              list="quickpick-unit-options"
+              value={unitLabel}
+              onChange={(e) => setUnitLabel(e.target.value)}
+              placeholder="piece"
+              className="w-full rounded-xl border border-border-strong bg-surface-muted px-3 py-2 text-sm text-fg outline-none focus:border-brand focus:bg-surface"
+            />
+            <datalist id="quickpick-unit-options">
+              <option value="piece" />
+              <option value="bottle" />
+              <option value="packet" />
+              <option value="kg" />
+              <option value="litre" />
+              <option value="box" />
+              <option value="plate" />
+            </datalist>
+          </div>
         </div>
+        {Number(priceInr) >= 1 && (
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-semibold text-blue-900 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-blue-200">
+            Customer quantity pricing: 1 {unitLabel || 'unit'} = ₹{Number(priceInr)} · 4 = ₹{Number(priceInr) * 4} · 5 = ₹{Number(priceInr) * 5}
+          </div>
+        )}
 
         <div className="grid gap-3.5 sm:grid-cols-2">
           <Input

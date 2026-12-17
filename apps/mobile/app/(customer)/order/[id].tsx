@@ -1,4 +1,11 @@
-import { OrderStatus, OrderSummary } from '@quickpick/shared-types';
+import {
+  OrderItemKind,
+  OrderStatus,
+  OrderSummary,
+  PaymentMethod,
+  PaymentStatus,
+  ScheduleMode,
+} from '@quickpick/shared-types';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -16,8 +23,8 @@ import { formatPriceMinor, ORDER_STATUS_META } from '../../../src/lib/format';
 import { useMobileTheme } from '../../../src/theme/ThemeProvider';
 
 const LIFECYCLE_STEPS: Array<{ status: OrderStatus; label: string }> = [
-  { status: OrderStatus.PENDING, label: 'Order Placed' },
-  { status: OrderStatus.CONFIRMED, label: 'Confirmed' },
+  { status: OrderStatus.PENDING, label: 'Waiting for shop' },
+  { status: OrderStatus.CONFIRMED, label: 'Accepted' },
   { status: OrderStatus.PREPARING, label: 'Preparing' },
   { status: OrderStatus.READY_FOR_PICKUP, label: 'Ready for Pickup' },
   { status: OrderStatus.PICKED_UP, label: 'Picked Up' },
@@ -27,7 +34,14 @@ export default function MobileOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { colors } = useMobileTheme();
-  const { authToken, lastCreatedOrder, orders, refreshOrders, cancelOrder } = useMobileApp();
+  const {
+    authToken,
+    lastCreatedOrder,
+    orders,
+    refreshOrders,
+    cancelOrder,
+    simulateUpiPayment,
+  } = useMobileApp();
 
   const [order, setOrder] = useState<OrderSummary | null>(() => {
     if (lastCreatedOrder?.id === id) return lastCreatedOrder;
@@ -37,7 +51,22 @@ export default function MobileOrderDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+
+  const handleUpiSim = async (outcome: 'APPROVE' | 'FAIL') => {
+    if (!order) return;
+    setBusyAction(true);
+    setCancelError(null);
+    try {
+      const updated = await simulateUpiPayment(order.id, outcome);
+      setOrder(updated);
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Unable to simulate UPI payment.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   const handleConfirmCancel = async () => {
     if (!order) return;
@@ -72,6 +101,12 @@ export default function MobileOrderDetailScreen() {
   useEffect(() => {
     if (authToken && id) {
       void loadOrder();
+      const timer = setInterval(() => {
+        fetchOrderById(authToken, id)
+          .then((fresh) => setOrder(fresh))
+          .catch(() => { });
+      }, 15000);
+      return () => clearInterval(timer);
     } else {
       setLoading(false);
     }
@@ -117,13 +152,69 @@ export default function MobileOrderDetailScreen() {
                     ? 'Order Cancelled'
                     : order.status === OrderStatus.REJECTED
                       ? 'Order Rejected by Shop'
-                      : 'Express Pickup Reserved'}
+                      : order.status === OrderStatus.PENDING
+                        ? 'Order Sent — Waiting for Shop'
+                        : 'Order Accepted'}
               </Text>
               <Text style={[styles.shopSubtitle, { color: colors.fgSecondary }]}>
-                {order.shopName ?? order.shopId} · {order.pickupWindowLabel}
+                {order.shopName ?? order.shopId} ·{' '}
+                {order.scheduleMode === ScheduleMode.PICKUP_AT ? 'Pickup At' : 'Ready By'} ·{' '}
+                {order.pickupWindowLabel}
               </Text>
 
-              {order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REJECTED ? (
+              {order.paymentMethod === PaymentMethod.UPI_DEMO &&
+                order.status !== OrderStatus.CANCELLED &&
+                order.status !== OrderStatus.REJECTED && (
+                  <View
+                    testID="mobile-upi-demo-box"
+                    style={[
+                      styles.pickupCodeBox,
+                      { backgroundColor: colors.surfaceMuted, borderColor: colors.brand },
+                    ]}
+                  >
+                    <MobileBadge
+                      label={`DEMO / SIMULATED UPI · ${order.paymentStatus ?? PaymentStatus.DEMO_PENDING}`}
+                      tone="warning"
+                    />
+                    <Text style={[styles.pickupHint, { color: colors.fgSecondary }]}>
+                      {order.paymentSimulatedNotice || 'Portfolio simulation only — no real money transferred.'}
+                    </Text>
+                    {(order.paymentStatus === PaymentStatus.DEMO_PENDING ||
+                      order.paymentStatus === PaymentStatus.DEMO_FAILED) && (
+                        <View style={{ flexDirection: 'row', gap: 8, width: '100%' }}>
+                          <MobileButton
+                            testID="mobile-upi-approve-btn"
+                            label="Simulate Success"
+                            onPress={() => void handleUpiSim('APPROVE')}
+                            style={{ flex: 1 }}
+                          />
+                          <MobileButton
+                            label="Simulate Fail"
+                            variant="outline"
+                            onPress={() => void handleUpiSim('FAIL')}
+                            style={{ flex: 1 }}
+                          />
+                        </View>
+                      )}
+                  </View>
+                )}
+
+              {order.status === OrderStatus.PENDING ? (
+                <View
+                  testID="mobile-order-waiting-notice"
+                  style={[
+                    styles.pickupCodeBox,
+                    { backgroundColor: colors.warningBg, borderColor: `${colors.warningFg}45` },
+                  ]}
+                >
+                  <Text style={[styles.pickupCodeCaption, { color: colors.warningFg }]}>
+                    WAITING FOR SHOP
+                  </Text>
+                  <Text style={[styles.pickupHint, { color: colors.fgSecondary }]}>
+                    Your order has been sent to the shop. Your 6-digit pickup OTP will appear here as soon as the shop accepts it.
+                  </Text>
+                </View>
+              ) : order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REJECTED ? (
                 <View
                   testID="mobile-order-inactive-notice"
                   style={[
@@ -137,7 +228,9 @@ export default function MobileOrderDetailScreen() {
                   <Text style={[styles.pickupHint, { color: colors.fgSecondary }]}>
                     {order.status === OrderStatus.CANCELLED
                       ? 'This pre-order was cancelled and reserved store stock has been released.'
-                      : 'This pre-order was declined by the shop.'}
+                      : order.rejectionReason
+                        ? `Reason: ${order.rejectionReason}`
+                        : 'This pre-order was declined by the shop.'}
                   </Text>
                 </View>
               ) : (
@@ -148,14 +241,20 @@ export default function MobileOrderDetailScreen() {
                   ]}
                 >
                   <Text style={[styles.pickupCodeCaption, { color: colors.brandSoftFg }]}>
-                    6-DIGIT COUNTER VERIFICATION CODE
+                    6-DIGIT PICKUP VERIFICATION OTP
                   </Text>
-                  <Text testID="mobile-pickup-code" style={[styles.pickupCodeValue, { color: colors.brand }]}>
+                  <Text
+                    testID="mobile-pickup-code"
+                    numberOfLines={1}
+                    style={[
+                      styles.pickupCodeValue,
+                      { color: colors.brand, letterSpacing: 6, fontVariant: ['tabular-nums'] },
+                    ]}
+                  >
                     {order.pickupCode}
                   </Text>
                   <Text style={[styles.pickupHint, { color: colors.fgSecondary }]}>
-                    Show this code at counter pickup and settle {formatPriceMinor(order.totalMinor)} in
-                    store.
+                    Show this code at counter pickup and settle {formatPriceMinor(order.totalMinor)} in store.
                   </Text>
                 </View>
               )}
@@ -265,18 +364,26 @@ export default function MobileOrderDetailScreen() {
               <Text style={[styles.sectionTitle, { color: colors.fg }]}>Items & Pay-at-Pickup Total</Text>
               {order.items.map((item) => (
                 <View key={item.id} style={styles.rowBetween}>
-                  <Text style={[styles.itemText, { color: colors.fgSecondary }]}>
-                    {item.quantity}x {item.productNameSnapshot}
+                  <Text style={[styles.itemText, { color: colors.fgSecondary, flex: 1 }]}>
+                    {item.quantity}x {item.customText?.trim() || item.productNameSnapshot}
+                    {item.itemKind === OrderItemKind.CUSTOM_TEXT
+                      ? ' (Price to be confirmed by shop)'
+                      : ''}
                   </Text>
                   <Text style={[styles.itemText, { color: colors.fg, fontWeight: '700' }]}>
-                    {formatPriceMinor(item.unitPriceMinor * item.quantity)}
+                    {item.unitPriceMinor === 0 && item.itemKind === OrderItemKind.CUSTOM_TEXT
+                      ? 'Shop to confirm'
+                      : formatPriceMinor(item.unitPriceMinor * item.quantity)}
                   </Text>
                 </View>
               ))}
               <View style={[styles.totalDivider, { borderTopColor: colors.border }]}>
-                <Text style={[styles.totalLabel, { color: colors.fg }]}>Pay at Pickup Counter</Text>
+                <Text style={[styles.totalLabel, { color: colors.fg }]}>Order Total</Text>
                 <Text style={[styles.totalAmount, { color: colors.brand }]}>
-                  {formatPriceMinor(order.totalMinor)}
+                  {order.totalMinor === 0 &&
+                  order.items.some((i) => i.itemKind === OrderItemKind.CUSTOM_TEXT)
+                    ? 'To be confirmed by shop'
+                    : formatPriceMinor(order.totalMinor)}
                 </Text>
               </View>
             </MobileCard>

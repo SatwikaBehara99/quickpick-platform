@@ -1,7 +1,14 @@
-import { OrderStatus, OrderSummary } from '@quickpick/shared-types';
+import {
+  OrderItemKind,
+  OrderStatus,
+  OrderSummary,
+  PaymentMethod,
+  PaymentStatus,
+  ScheduleMode,
+} from '@quickpick/shared-types';
 import { canTransitionOrderStatus } from '@quickpick/validation';
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { formatPriceMinor, formatShortDateTime, ORDER_STATUS_META } from '../lib/format';
 import { useMerchantTheme } from '../theme/ThemeProvider';
 import { MerchantBadge, MerchantButton, MerchantCard } from './MerchantUI';
@@ -16,16 +23,23 @@ export function MerchantOrderCard({
   order: OrderSummary;
   busy?: boolean;
   onPressDetail?: () => void;
-  onTransition: (orderId: string, nextStatus: OrderStatus) => void;
+  onTransition: (orderId: string, nextStatus: OrderStatus, rejectionReason?: string) => void;
   onGoToVerify?: () => void;
 }) {
   const { colors } = useMerchantTheme();
   const meta = ORDER_STATUS_META[order.status];
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
 
   const canConfirm = canTransitionOrderStatus(order.status, OrderStatus.CONFIRMED);
   const canReject = canTransitionOrderStatus(order.status, OrderStatus.REJECTED);
   const canPrepare = canTransitionOrderStatus(order.status, OrderStatus.PREPARING);
   const canReady = canTransitionOrderStatus(order.status, OrderStatus.READY_FOR_PICKUP);
+  const otpVisible =
+    order.status !== OrderStatus.PENDING &&
+    order.status !== OrderStatus.CANCELLED &&
+    order.status !== OrderStatus.REJECTED;
 
   return (
     <MerchantCard testID={`merchant-order-card-${order.orderNumber}`} style={styles.card}>
@@ -38,6 +52,21 @@ export function MerchantOrderCard({
             </Text>
           </View>
           <MerchantBadge label={meta.label} tone={meta.tone} />
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <MerchantBadge
+            label={order.scheduleMode === ScheduleMode.PICKUP_AT ? 'Pickup At' : 'Ready By'}
+            tone="neutral"
+          />
+          <MerchantBadge
+            label={
+              order.paymentMethod === PaymentMethod.UPI_DEMO
+                ? `UPI Demo (${order.paymentStatus ?? PaymentStatus.DEMO_PENDING})`
+                : 'Cash at Shop'
+            }
+            tone={order.paymentMethod === PaymentMethod.UPI_DEMO ? 'warning' : 'neutral'}
+          />
         </View>
 
         <View
@@ -54,22 +83,46 @@ export function MerchantOrderCard({
               {order.customerEmail}
             </Text>
           ) : null}
+          {order.customerPhone ? (
+            <Text style={[styles.customerSub, { color: colors.fgSecondary }]}>
+              Mobile: {order.customerPhone}
+            </Text>
+          ) : null}
           <Text style={[styles.pickupWin, { color: colors.brandSoftFg }]}>
-            Pickup: {order.pickupWindowLabel}
+            {order.pickupWindowLabel}
           </Text>
         </View>
 
         <View style={styles.itemsList}>
-          {order.items.map((item) => (
-            <View key={item.id} style={styles.rowBetween}>
-              <Text style={[styles.itemName, { color: colors.fgSecondary }]}>
-                {item.quantity}x {item.productNameSnapshot}
-              </Text>
-              <Text style={[styles.itemPrice, { color: colors.fg }]}>
-                {formatPriceMinor(item.unitPriceMinor * item.quantity)}
-              </Text>
-            </View>
-          ))}
+          {order.items.map((item) => {
+            const label = item.customText?.trim() || item.productNameSnapshot;
+            return (
+              <View key={item.id} style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.itemName, { color: colors.fgSecondary }]}>
+                    {item.quantity}x {label}
+                    {item.itemKind === OrderItemKind.CUSTOM_TEXT
+                      ? ' (Price to be confirmed by shop)'
+                      : ''}
+                  </Text>
+                  {item.itemKind !== OrderItemKind.CUSTOM_TEXT &&
+                  item.customText?.trim() &&
+                  item.customText.trim().toLowerCase() !==
+                    item.productNameSnapshot.toLowerCase() ? (
+                    <Text style={{ fontSize: 11, color: colors.fgMuted }}>
+                      Matched catalog: {item.productNameSnapshot} (
+                      {formatPriceMinor(item.unitPriceMinor)}/unit)
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={[styles.itemPrice, { color: colors.fg }]}>
+                  {item.unitPriceMinor === 0 && item.itemKind === OrderItemKind.CUSTOM_TEXT
+                    ? 'To confirm'
+                    : formatPriceMinor(item.unitPriceMinor * item.quantity)}
+                </Text>
+              </View>
+            );
+          })}
         </View>
 
         {order.notes ? (
@@ -80,69 +133,189 @@ export function MerchantOrderCard({
           </View>
         ) : null}
 
+        {order.status === OrderStatus.REJECTED && order.rejectionReason ? (
+          <View style={[styles.noteBox, { borderColor: colors.dangerFg }]}>
+            <Text style={[styles.noteText, { color: colors.dangerFg }]}>
+              Rejection Reason: {order.rejectionReason}
+            </Text>
+          </View>
+        ) : null}
+
+        {otpVisible && (
+          <View
+            style={[
+              styles.metaBox,
+              {
+                backgroundColor: colors.brandSoft,
+                borderColor: `${colors.brand}45`,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              },
+            ]}
+          >
+            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.brandSoftFg }}>
+              PICKUP OTP
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 17,
+                fontWeight: '900',
+                letterSpacing: 3,
+                color: colors.fg,
+                flexShrink: 0,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {order.pickupCode}
+            </Text>
+          </View>
+        )}
+
         <View style={[styles.totalRow, { borderTopColor: colors.border }]}>
-          <Text style={[styles.totalLabel, { color: colors.fgMuted }]}>Pay at pickup</Text>
+          <Text style={[styles.totalLabel, { color: colors.fgMuted }]}>
+            {order.paymentMethod === PaymentMethod.UPI_DEMO
+              ? `UPI Demo (${order.paymentStatus ?? PaymentStatus.DEMO_PENDING})`
+              : 'Cash at Shop'}
+          </Text>
           <Text style={[styles.totalValue, { color: colors.fg }]}>
             {formatPriceMinor(order.totalMinor)}
           </Text>
         </View>
       </Pressable>
 
-      {/* Permitted Status Transition Actions */}
-      {(canConfirm || canReject || canPrepare || canReady || order.status === OrderStatus.READY_FOR_PICKUP) && (
-        <View style={styles.actionsRow}>
-          {canConfirm && (
+      {rejecting && canReject && (
+        <View
+          style={[
+            styles.noteBox,
+            { backgroundColor: colors.surfaceMuted, borderColor: colors.borderStrong, gap: 8 },
+          ]}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.fg }}>
+            Reason for rejection (required)
+          </Text>
+          <TextInput
+            testID={`merchant-reject-reason-${order.orderNumber}`}
+            value={rejectionReason}
+            onChangeText={(text) => {
+              setRejectionReason(text);
+              if (text.trim()) setRejectError(null);
+            }}
+            placeholder="e.g. Item out of stock or cannot prepare on time"
+            placeholderTextColor={colors.fgMuted}
+            style={{
+              borderWidth: 1,
+              borderColor: colors.borderStrong,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              fontSize: 13,
+              color: colors.fg,
+              backgroundColor: colors.surface,
+            }}
+          />
+          {rejectError ? (
+            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.dangerFg }}>
+              {rejectError}
+            </Text>
+          ) : null}
+          <View style={styles.actionsRow}>
             <MerchantButton
-              testID={`merchant-accept-${order.orderNumber}`}
-              label="Accept Order"
+              label="Cancel"
+              variant="outline"
               size="sm"
-              loading={busy}
-              onPress={() => onTransition(order.id, OrderStatus.CONFIRMED)}
+              onPress={() => {
+                setRejecting(false);
+                setRejectError(null);
+              }}
               style={{ flex: 1 }}
             />
-          )}
-          {canReject && (
             <MerchantButton
-              testID={`merchant-reject-${order.orderNumber}`}
-              label="Reject"
+              testID={`merchant-confirm-reject-${order.orderNumber}`}
+              label="Confirm Reject"
               variant="danger"
               size="sm"
               loading={busy}
-              onPress={() => onTransition(order.id, OrderStatus.REJECTED)}
-            />
-          )}
-          {canPrepare && (
-            <MerchantButton
-              testID={`merchant-prepare-${order.orderNumber}`}
-              label="Start Preparing"
-              size="sm"
-              loading={busy}
-              onPress={() => onTransition(order.id, OrderStatus.PREPARING)}
+              onPress={() => {
+                const clean = rejectionReason.trim();
+                if (!clean) {
+                  setRejectError('Please enter a rejection reason.');
+                  return;
+                }
+                setRejecting(false);
+                onTransition(order.id, OrderStatus.REJECTED, clean);
+              }}
               style={{ flex: 1 }}
             />
-          )}
-          {canReady && (
-            <MerchantButton
-              testID={`merchant-ready-${order.orderNumber}`}
-              label="Mark Ready for Pickup"
-              size="sm"
-              loading={busy}
-              onPress={() => onTransition(order.id, OrderStatus.READY_FOR_PICKUP)}
-              style={{ flex: 1 }}
-            />
-          )}
-          {order.status === OrderStatus.READY_FOR_PICKUP && onGoToVerify && (
-            <MerchantButton
-              testID={`merchant-go-verify-${order.orderNumber}`}
-              label="Verify Pickup Code →"
-              variant="secondary"
-              size="sm"
-              onPress={onGoToVerify}
-              style={{ flex: 1 }}
-            />
-          )}
+          </View>
         </View>
       )}
+
+      {/* Permitted Status Transition Actions */}
+      {!rejecting &&
+        (canConfirm ||
+          canReject ||
+          canPrepare ||
+          canReady ||
+          order.status === OrderStatus.READY_FOR_PICKUP) && (
+          <View style={styles.actionsRow}>
+            {canConfirm && (
+              <MerchantButton
+                testID={`merchant-accept-${order.orderNumber}`}
+                label="Accept Order"
+                size="sm"
+                loading={busy}
+                onPress={() => onTransition(order.id, OrderStatus.CONFIRMED)}
+                style={{ flex: 1 }}
+              />
+            )}
+            {canReject && (
+              <MerchantButton
+                testID={`merchant-reject-${order.orderNumber}`}
+                label="Reject Order"
+                variant="danger"
+                size="sm"
+                loading={busy}
+                onPress={() => {
+                  setRejectionReason('');
+                  setRejectError(null);
+                  setRejecting(true);
+                }}
+              />
+            )}
+            {canPrepare && (
+              <MerchantButton
+                testID={`merchant-prepare-${order.orderNumber}`}
+                label="Start Preparing"
+                size="sm"
+                loading={busy}
+                onPress={() => onTransition(order.id, OrderStatus.PREPARING)}
+                style={{ flex: 1 }}
+              />
+            )}
+            {canReady && (
+              <MerchantButton
+                testID={`merchant-ready-${order.orderNumber}`}
+                label="Mark Ready for Pickup"
+                size="sm"
+                loading={busy}
+                onPress={() => onTransition(order.id, OrderStatus.READY_FOR_PICKUP)}
+                style={{ flex: 1 }}
+              />
+            )}
+            {order.status === OrderStatus.READY_FOR_PICKUP && onGoToVerify && (
+              <MerchantButton
+                testID={`merchant-go-verify-${order.orderNumber}`}
+                label="Verify Pickup Code →"
+                variant="secondary"
+                size="sm"
+                onPress={onGoToVerify}
+                style={{ flex: 1 }}
+              />
+            )}
+          </View>
+        )}
     </MerchantCard>
   );
 }

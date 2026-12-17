@@ -9,13 +9,16 @@ export interface CityContextItem {
 export const ALLOWED_SHOP_CATEGORIES = [
   'Bakery',
   'Coffee',
+  'Food & Tiffins',
+  'Sweets & Snacks',
   'Produce',
   'Grocery',
   'Pharmacy',
+  'Stationery & Daily Needs',
   'Specialty',
 ] as const;
 
-const KNOWN_UNITS = new Set([
+const MEASUREMENT_ONLY_UNITS = new Set([
   'kg',
   'kgs',
   'g',
@@ -34,6 +37,10 @@ const KNOWN_UNITS = new Set([
   'piece',
   'pieces',
   'dozen',
+]);
+
+const KNOWN_UNITS = new Set([
+  ...MEASUREMENT_ONLY_UNITS,
   'box',
   'boxes',
   'pack',
@@ -245,7 +252,7 @@ export function extractRequestedItems(
       .filter((token) => {
         if (!token || token.length < 2) return false;
         if (/^\d+$/.test(token)) return false;
-        if (KNOWN_UNITS.has(token)) return false;
+        if (MEASUREMENT_ONLY_UNITS.has(token)) return false;
         if (STOP_WORDS.has(token)) return false;
         if (strippedLocationTokens.has(token)) return false;
         if (categoryOnlyWords.has(token)) return false;
@@ -387,7 +394,7 @@ export function parseDeterministicIntent(
     .filter((token) => {
       if (!token || token.length < 2) return false;
       if (/^\d+$/.test(token)) return false;
-      if (KNOWN_UNITS.has(token)) return false;
+      if (MEASUREMENT_ONLY_UNITS.has(token)) return false;
       if (STOP_WORDS.has(token)) return false;
       if (location.strippedLocationTokens.has(token)) return false;
       return true;

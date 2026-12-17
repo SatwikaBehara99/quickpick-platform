@@ -153,11 +153,34 @@ export function updateMerchantOrderStatus(
   token: string,
   orderId: string,
   status: OrderStatus,
+  rejectionReason?: string,
 ): Promise<OrderSummary> {
   return request<OrderSummary>(`/orders/${encodeURIComponent(orderId)}/status`, {
     method: 'PATCH',
     token,
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({
+      status,
+      ...(rejectionReason ? { rejectionReason } : {}),
+    }),
+  });
+}
+
+export function updateMyProfile(
+  token: string,
+  payload: {
+    fullName?: string;
+    phone?: string;
+    addressLine?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    profileNote?: string;
+  },
+): Promise<UserSummary> {
+  return request<UserSummary>('/auth/me', {
+    method: 'PATCH',
+    token,
+    body: JSON.stringify(payload),
   });
 }
 

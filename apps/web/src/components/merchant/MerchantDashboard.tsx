@@ -6,6 +6,7 @@ import {
   OrderSummary,
   ProductModerationStatus,
   ProductSummary,
+  ShopStatus,
   ShopSummary,
 } from '@quickpick/shared-types';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -59,7 +60,7 @@ const ORDER_FILTERS: Array<{ label: string; value: 'ALL' | OrderStatus }> = [
 ];
 
 export function MerchantDashboard() {
-  const { authToken, authUser, cities } = useCustomerStore();
+  const { authToken, authUser, cities, notifications } = useCustomerStore();
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [shops, setShops] = useState<ShopSummary[]>([]);
@@ -94,6 +95,7 @@ export function MerchantDashboard() {
   const [shopDialogOpen, setShopDialogOpen] = useState(false);
   const [shopDialogMode, setShopDialogMode] = useState<'create' | 'edit'>('create');
   const pollingInFlightRef = useRef(false);
+  const lastSeenNotifIdRef = useRef<string | null>(null);
 
   const activeShop = useMemo(
     () => shops.find((s) => s.id === selectedShopId) ?? shops[0] ?? null,
@@ -107,8 +109,8 @@ export function MerchantDashboard() {
         setRefreshing(true);
       } else {
         setLoading(true);
+        setError(null);
       }
-      setError(null);
 
       try {
         const merchantShops = await fetchMerchantShops(authToken);
@@ -132,8 +134,11 @@ export function MerchantDashboard() {
 
         setSummary(summaryData);
         setOrders(ordersData);
+        setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load merchant dashboard.');
+        if (!silent) {
+          setError(err instanceof Error ? err.message : 'Unable to load merchant dashboard.');
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -146,33 +151,57 @@ export function MerchantDashboard() {
     void loadDashboardData(false);
   }, [loadDashboardData]);
 
-  // 20-second background polling on active merchant order queues when tab is visible
+  // Fast 5-second background polling + immediate refresh on window focus / visibility change
   useEffect(() => {
     if (!authToken || !activeShop) return;
-    if (activeTab !== 'overview' && activeTab !== 'orders' && activeTab !== 'verify') return;
 
-    const timer = window.setInterval(() => {
+    const triggerSilentRefresh = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       if (pollingInFlightRef.current) return;
       pollingInFlightRef.current = true;
       void loadDashboardData(true).finally(() => {
         pollingInFlightRef.current = false;
       });
-    }, 20_000);
+    };
+
+    const timer = window.setInterval(triggerSilentRefresh, 5_000);
+    window.addEventListener('focus', triggerSilentRefresh);
+    document.addEventListener('visibilitychange', triggerSilentRefresh);
 
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener('focus', triggerSilentRefresh);
+      document.removeEventListener('visibilitychange', triggerSilentRefresh);
       pollingInFlightRef.current = false;
     };
-  }, [activeShop, activeTab, authToken, loadDashboardData]);
+  }, [activeShop, authToken, loadDashboardData]);
+
+  // Immediately refresh orders & metrics whenever a new merchant notification arrives
+  useEffect(() => {
+    const latestId = notifications[0]?.id ?? null;
+    if (!latestId) return;
+    if (lastSeenNotifIdRef.current && lastSeenNotifIdRef.current !== latestId) {
+      if (!pollingInFlightRef.current) {
+        pollingInFlightRef.current = true;
+        void loadDashboardData(true).finally(() => {
+          pollingInFlightRef.current = false;
+        });
+      }
+    }
+    lastSeenNotifIdRef.current = latestId;
+  }, [loadDashboardData, notifications]);
 
   const handleOrderStatusUpdate = async (
     orderId: string,
     status: OrderStatus,
-    pickupCode?: string,
+    options?: { pickupCode?: string; rejectionReason?: string },
   ) => {
     if (!authToken) return;
-    await updateMerchantOrderStatus(authToken, orderId, { status, pickupCode });
+    await updateMerchantOrderStatus(authToken, orderId, {
+      status,
+      pickupCode: options?.pickupCode,
+      rejectionReason: options?.rejectionReason,
+    });
     await loadDashboardData(true);
   };
 
@@ -438,11 +467,10 @@ export function MerchantDashboard() {
                   type="button"
                   data-testid={`merchant-nav-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${
-                    active
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${active
                       ? 'bg-brand-soft font-semibold text-brand-soft-fg'
                       : 'text-fg-secondary hover:bg-surface-muted hover:text-fg'
-                  }`}
+                    }`}
                 >
                   <span>{tab.label}</span>
                   {tab.count !== undefined && tab.count > 0 && (
@@ -495,7 +523,7 @@ export function MerchantDashboard() {
                 <Button
                   variant={activeShop.isOpen ? 'outline' : 'primary'}
                   size="sm"
-                  disabled={togglingShop}
+                  disabled={togglingShop || activeShop.status !== ShopStatus.APPROVED}
                   onClick={() => void handleToggleShopOpen()}
                   data-testid="header-shop-toggle"
                 >
@@ -504,6 +532,23 @@ export function MerchantDashboard() {
               )}
             </div>
           </div>
+
+          {activeShop && activeShop.status !== ShopStatus.APPROVED && (
+            <div
+              data-testid="merchant-approval-banner"
+              className="rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+            >
+              {activeShop.status === ShopStatus.PENDING_APPROVAL ? (
+                <>
+                  <strong>Pending Admin Approval:</strong> Your shop profile is under review. Live storefront opening and incoming customer pre-orders activate as soon as the platform administrator approves your shop.
+                </>
+              ) : (
+                <>
+                  <strong>Shop {activeShop.status}:</strong> Storefront operations are paused until approved/reactivated by an administrator.
+                </>
+              )}
+            </div>
+          )}
 
           {/* Mobile & Tablet Shop Switcher + Tabs */}
           <div className="space-y-2.5 lg:hidden">
@@ -530,11 +575,10 @@ export function MerchantDashboard() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                      active
+                    className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition ${active
                         ? 'bg-brand text-white'
                         : 'border border-border bg-surface text-fg-secondary'
-                    }`}
+                      }`}
                   >
                     {tab.label}
                     {tab.count !== undefined && tab.count > 0 ? ` (${tab.count})` : ''}
@@ -701,11 +745,10 @@ export function MerchantDashboard() {
                       key={f.value}
                       type="button"
                       onClick={() => setOrderFilter(f.value)}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                        active
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${active
                           ? 'bg-fg text-canvas'
                           : 'bg-surface-muted text-fg-secondary hover:text-fg'
-                      }`}
+                        }`}
                     >
                       {f.label}
                     </button>

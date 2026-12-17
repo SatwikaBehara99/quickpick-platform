@@ -255,7 +255,7 @@ function CustomerDiscoveryContent() {
 
     const queryTerm = (activeIntent?.productQuery || searchQuery).trim().toLowerCase();
     return shops.map((shop) => {
-      const products = shop.products ?? [];
+      const products = (shop.products ?? []).filter((p) => p.isAvailable && p.stockCount > 0);
       const matchingProducts = queryTerm
         ? products.filter(
           (p) =>
@@ -370,11 +370,10 @@ function CustomerDiscoveryContent() {
                     setShowAllCities(false);
                   }
                 }}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-brand text-white shadow-sm'
-                    : 'bg-surface-muted text-fg-secondary hover:text-fg'
-                }`}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${active
+                  ? 'bg-brand text-white shadow-sm'
+                  : 'bg-surface-muted text-fg-secondary hover:text-fg'
+                  }`}
               >
                 {opt.label}
               </button>

@@ -3,6 +3,7 @@ import React from 'react';
 import { AuthModal } from '@/components/customer/AuthModal';
 import { CartDrawer } from '@/components/customer/CartDrawer';
 import { CustomerStoreProvider } from '@/components/customer/CustomerStoreProvider';
+import { ShoppingListSheet } from '@/components/customer/ShoppingListSheet';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
@@ -18,8 +19,7 @@ const THEME_INIT_SCRIPT = `
   (function () {
     try {
       var saved = localStorage.getItem('quickpick_theme');
-      var isDark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      if (isDark) document.documentElement.classList.add('dark');
+      if (saved === 'dark') document.documentElement.classList.add('dark');
     } catch (e) {}
   })();
 `;
@@ -39,8 +39,9 @@ export default function RootLayout({
           <CustomerStoreProvider>
             <SiteHeader />
             <CartDrawer />
+            <ShoppingListSheet />
             <AuthModal />
-            <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
+            <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">{children}</main>
             <SiteFooter />
           </CustomerStoreProvider>
         </ThemeProvider>

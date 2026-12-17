@@ -8,6 +8,8 @@ const SCREENSHOT_DIR =
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+
 async function setTheme(page: Page, target: 'light' | 'dark') {
   const isDark = await page.evaluate(() =>
     document.documentElement.classList.contains('dark'),
@@ -56,7 +58,7 @@ test.describe('Quick Pick Merchant Dashboard QA', () => {
     });
 
     // Seed a real customer order via API so merchant receives a live incoming order
-    const custLogin = await request.post('http://localhost:4000/api/auth/login', {
+    const custLogin = await request.post(`${API_BASE}/auth/login`, {
       data: { email: 'customer@quickpick.local', password: 'QuickPick@2026' },
     });
     expect(custLogin.ok()).toBe(true);
@@ -64,7 +66,7 @@ test.describe('Quick Pick Merchant Dashboard QA', () => {
       accessToken: string;
     };
 
-    const orderRes = await request.post('http://localhost:4000/api/orders', {
+    const orderRes = await request.post(`${API_BASE}/orders`, {
       headers: { Authorization: `Bearer ${customerToken}` },
       data: {
         shopId: 'shop-hearth-crumb',
@@ -129,6 +131,10 @@ test.describe('Quick Pick Merchant Dashboard QA', () => {
     await expect(
       page.getByTestId(`prepare-order-${createdOrder.orderNumber}`),
     ).toBeVisible();
+    const acceptedPickupCode = (
+      await page.getByTestId(`merchant-pickup-code-${createdOrder.orderNumber}`).innerText()
+    ).trim();
+    expect(acceptedPickupCode).toMatch(/^\d{6}$/);
 
     await page.getByTestId(`prepare-order-${createdOrder.orderNumber}`).click();
     await expect(
@@ -156,7 +162,7 @@ test.describe('Quick Pick Merchant Dashboard QA', () => {
     await page.getByTestId('verify-pickup-submit').click();
     await expect(page.getByTestId('verify-pickup-error')).toBeVisible();
 
-    await page.getByTestId('verify-pickup-input').fill(createdOrder.pickupCode);
+    await page.getByTestId('verify-pickup-input').fill(acceptedPickupCode);
     await page.getByTestId('verify-pickup-submit').click();
     await expect(page.getByTestId('verify-pickup-success')).toContainText(
       createdOrder.orderNumber,
@@ -167,20 +173,21 @@ test.describe('Quick Pick Merchant Dashboard QA', () => {
     });
 
     // 5. Products & Inventory: Add + Edit + Toggle Availability
+    const briocheName = `Playwright Brioche ${Date.now()}`;
     await page.getByTestId('merchant-nav-products').click();
     await page.getByTestId('add-product-btn').click();
-    await page.getByLabel('Product Name').fill('Playwright Brioche');
+    await page.getByLabel('Product Name').fill(briocheName);
     await page.getByRole('textbox', { name: 'Category' }).fill('Pastries');
     await page.getByLabel('Price (INR ₹)').fill('175');
     await page.getByLabel('Stock Quantity').fill('8');
     await page.getByTestId('save-product-btn').click();
 
     await expect(
-      page.getByRole('heading', { name: 'Playwright Brioche' }),
+      page.getByRole('heading', { name: briocheName }),
     ).toBeVisible();
 
     const briocheCard = page.locator('[data-testid^="merchant-product-"]', {
-      hasText: 'Playwright Brioche',
+      hasText: briocheName,
     });
     await briocheCard.getByRole('button', { name: 'Edit' }).click();
     await page.getByLabel('Price (INR ₹)').fill('190');

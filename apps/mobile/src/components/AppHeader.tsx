@@ -24,8 +24,8 @@ export function AppHeader({
         styles.wrapper,
         {
           paddingTop: Math.max(insets.top, 10),
-          backgroundColor: colors.surface,
-          borderBottomColor: colors.border,
+          backgroundColor: colors.headerBg,
+          borderBottomColor: colors.headerBorder,
         },
       ]}
     >
@@ -45,10 +45,10 @@ export function AppHeader({
               }}
               style={[
                 styles.backBtn,
-                { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.22)' },
               ]}
             >
-              <Text style={[styles.backText, { color: colors.fg }]}>←</Text>
+              <Text style={[styles.backText, { color: '#FFFFFF' }]}>←</Text>
             </Pressable>
           ) : (
             <View style={[styles.logoBox, { backgroundColor: colors.brand }]}>
@@ -56,11 +56,11 @@ export function AppHeader({
             </View>
           )}
           <View style={{ flexShrink: 1 }}>
-            <Text numberOfLines={1} style={[styles.brandTitle, { color: colors.fg }]}>
+            <Text numberOfLines={1} style={[styles.brandTitle, { color: '#FFFFFF' }]}>
               {title ?? 'Quick Pick'}
             </Text>
             {selectedCity && !title && (
-              <Text numberOfLines={1} style={[styles.citySub, { color: colors.fgMuted }]}>
+              <Text numberOfLines={1} style={[styles.citySub, { color: '#94A3B8' }]}>
                 {selectedCity.name} Pickup
               </Text>
             )}
@@ -75,10 +75,10 @@ export function AppHeader({
             onPress={toggleTheme}
             style={[
               styles.pillBtn,
-              { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+              { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.22)' },
             ]}
           >
-            <Text style={[styles.pillText, { color: colors.fg }]}>
+            <Text style={[styles.pillText, { color: '#FFFFFF' }]}>
               {mode === 'dark' ? 'Light' : 'Dark'}
             </Text>
           </Pressable>
@@ -90,10 +90,10 @@ export function AppHeader({
             onPress={() => router.push('/(customer)/cart')}
             style={[
               styles.cartBtn,
-              { backgroundColor: colors.fg },
+              { backgroundColor: colors.brand },
             ]}
           >
-            <Text style={[styles.cartText, { color: colors.canvas }]}>
+            <Text style={[styles.cartText, { color: '#FFFFFF' }]}>
               Cart{cartCount > 0 ? ` (${cartCount})` : ''}
             </Text>
           </Pressable>

@@ -1,6 +1,14 @@
 'use client';
 
-import { OrderStatus, OrderSummary, UserRole } from '@quickpick/shared-types';
+import {
+  OrderItemKind,
+  OrderStatus,
+  OrderSummary,
+  PaymentMethod,
+  PaymentStatus,
+  ScheduleMode,
+  UserRole,
+} from '@quickpick/shared-types';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
@@ -12,14 +20,18 @@ import { ClockIcon, MapPinIcon, ShoppingBagIcon } from '@/components/ui/Icons';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState, ErrorBanner } from '@/components/ui/StatePanels';
 import { formatPriceMinor } from '@/data/demo-customer-data';
-import { cancelCustomerOrder, fetchMyOrders } from '@/lib/api';
+import {
+  cancelCustomerOrder,
+  fetchMyOrders,
+  simulateOrderDemoPayment,
+} from '@/lib/api';
 
 const STATUS_BADGE: Record<
   OrderStatus,
   { label: string; variant: 'brand' | 'success' | 'warning' | 'danger' | 'neutral' }
 > = {
-  [OrderStatus.PENDING]: { label: 'Pending Review', variant: 'warning' },
-  [OrderStatus.CONFIRMED]: { label: 'Confirmed', variant: 'brand' },
+  [OrderStatus.PENDING]: { label: 'Waiting for shop', variant: 'warning' },
+  [OrderStatus.CONFIRMED]: { label: 'Accepted', variant: 'brand' },
   [OrderStatus.PREPARING]: { label: 'Preparing', variant: 'brand' },
   [OrderStatus.READY_FOR_PICKUP]: { label: 'Ready for Pickup', variant: 'success' },
   [OrderStatus.PICKED_UP]: { label: 'Picked Up', variant: 'success' },
@@ -41,22 +53,26 @@ export default function CustomerOrdersPage() {
   const [filter, setFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED'>('ALL');
   const [confirmCancelOrder, setConfirmCancelOrder] = useState<OrderSummary | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
 
-  const loadOrders = useCallback(async () => {
+  const loadOrders = useCallback(async (silent = false) => {
     if (!authToken || authUser?.role !== UserRole.CUSTOMER) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await fetchMyOrders(authToken);
       setOrders(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load your pickup orders.');
+      if (!silent) {
+        setError(err instanceof Error ? err.message : 'Unable to load your pickup orders.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [authToken, authUser?.role]);
 
@@ -65,6 +81,31 @@ export default function CustomerOrdersPage() {
       void loadOrders();
     }
   }, [authLoading, loadOrders]);
+
+  useEffect(() => {
+    if (!authToken || authUser?.role !== UserRole.CUSTOMER) return;
+    const timer = setInterval(() => void loadOrders(true), 15000);
+    return () => clearInterval(timer);
+  }, [authToken, authUser?.role, loadOrders]);
+
+  const handleSimulateUpi = async (orderId: string, outcome: 'APPROVE' | 'FAIL') => {
+    if (!authToken) return;
+    setBusyOrderId(orderId);
+    setError(null);
+    try {
+      const updated = await simulateOrderDemoPayment(authToken, orderId, outcome);
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      setActionFeedback(
+        outcome === 'APPROVE'
+          ? `Simulated UPI demo payment marked Paid for ${updated.orderNumber}.`
+          : `Simulated UPI demo payment marked Failed for ${updated.orderNumber}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update simulated UPI payment.');
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
 
   const handleConfirmCancel = async () => {
     if (!authToken || !confirmCancelOrder) return;
@@ -270,43 +311,154 @@ export default function CustomerOrdersPage() {
                       {formatPriceMinor(order.totalMinor)}
                     </div>
                     <div className="text-[11px] font-medium text-fg-muted">
-                      Pay at pickup · Pickup Pass:{' '}
-                      <span className="font-mono font-bold text-fg">{order.pickupCode}</span>
+                      {order.paymentMethod === PaymentMethod.UPI_DEMO
+                        ? `UPI Demo (${order.paymentStatus ?? PaymentStatus.DEMO_PENDING})`
+                        : 'Cash at Shop'}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-semibold text-brand">
+                      {order.scheduleMode === ScheduleMode.PICKUP_AT ? 'Pickup At' : 'Ready By'}
                     </div>
                   </div>
                 </div>
 
+                {order.status === OrderStatus.PENDING ? (
+                  <div
+                    data-testid={`customer-order-waiting-${order.orderNumber}`}
+                    className="rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs dark:border-amber-500/30 dark:bg-amber-500/10"
+                  >
+                    <div className="font-bold text-amber-900 dark:text-amber-200">
+                      Waiting for shop
+                    </div>
+                    <div className="mt-0.5 text-amber-800 dark:text-amber-300">
+                      Your order was sent to {order.shopName ?? 'the shop'}. Your 6-digit pickup OTP will be visible here once accepted.
+                    </div>
+                  </div>
+                ) : order.status === OrderStatus.REJECTED ? (
+                  <div
+                    data-testid={`customer-order-rejected-${order.orderNumber}`}
+                    className="rounded-xl border border-rose-300/70 bg-rose-50 px-4 py-3 text-xs dark:border-rose-500/30 dark:bg-rose-500/10"
+                  >
+                    <div className="font-bold text-rose-800 dark:text-rose-200">
+                      Order rejected by shop
+                    </div>
+                    {order.rejectionReason && (
+                      <div className="mt-0.5 text-rose-700 dark:text-rose-300">
+                        Reason: {order.rejectionReason}
+                      </div>
+                    )}
+                  </div>
+                ) : order.status !== OrderStatus.CANCELLED && (
+                  <div
+                    data-testid={`customer-order-otp-box-${order.orderNumber}`}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-dashed border-brand/50 bg-brand-soft/70 px-4 py-3"
+                  >
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-brand-soft-fg">
+                        Pickup Verification OTP
+                      </div>
+                      <div className="text-xs text-fg-secondary">
+                        Share this 6-digit code at {order.shopName ?? 'the counter'} to collect your order.
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span
+                        data-testid={`customer-order-otp-${order.orderNumber}`}
+                        className="inline-block shrink-0 whitespace-nowrap rounded-xl border border-brand/30 bg-surface px-4 py-1.5 font-mono text-2xl font-black tracking-[0.25em] text-fg tabular-nums shadow-sm"
+                      >
+                        {order.pickupCode}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid={`copy-otp-${order.orderNumber}`}
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(order.pickupCode);
+                          setCopiedOrderId(order.id);
+                          setTimeout(() => setCopiedOrderId((prev) => (prev === order.id ? null : prev)), 2000);
+                        }}
+                      >
+                        {copiedOrderId === order.id ? 'Copied!' : 'Copy OTP'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {order.paymentMethod === PaymentMethod.UPI_DEMO &&
+                  (order.paymentStatus === PaymentStatus.DEMO_PENDING ||
+                    order.paymentStatus === PaymentStatus.DEMO_FAILED) &&
+                  order.status !== OrderStatus.CANCELLED &&
+                  order.status !== OrderStatus.REJECTED && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand-soft/40 p-3 text-xs">
+                      <div>
+                        <span className="font-bold text-fg">DEMO / SIMULATED UPI Payment:</span>{' '}
+                        <span className="text-fg-secondary">
+                          No real money or PINs required. Simulate outcome cleanly.
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          disabled={busyOrderId === order.id}
+                          onClick={() => void handleSimulateUpi(order.id, 'APPROVE')}
+                        >
+                          Simulate UPI Success
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busyOrderId === order.id}
+                          onClick={() => void handleSimulateUpi(order.id, 'FAIL')}
+                        >
+                          Simulate Failure
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
                 <div className="rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs">
                   {order.items.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between py-1">
-                      <span className="font-medium text-fg">
-                        {item.quantity} × {item.productNameSnapshot}
-                      </span>
+                    <div key={item.id} className="flex items-center justify-between gap-2 py-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-fg">
+                          {item.quantity} × {item.customText?.trim() || item.productNameSnapshot}
+                        </span>
+                        {item.itemKind === OrderItemKind.CUSTOM_TEXT && (
+                          <Badge variant="warning">Price to be confirmed by shop</Badge>
+                        )}
+                      </div>
                       <span className="font-semibold text-fg-secondary">
-                        {formatPriceMinor(item.unitPriceMinor * item.quantity)}
+                        {item.unitPriceMinor === 0 &&
+                        item.itemKind === OrderItemKind.CUSTOM_TEXT
+                          ? 'Shop to confirm'
+                          : formatPriceMinor(item.unitPriceMinor * item.quantity)}
                       </span>
                     </div>
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <Link href={`/customer/orders/confirmation?orderId=${encodeURIComponent(order.id)}`}>
-                    <Button variant="outline" size="sm" data-testid={`view-order-${order.orderNumber}`}>
-                      View Pickup Pass & Details →
-                    </Button>
-                  </Link>
+                {(canCancel || order.pickupInstructions) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    {order.pickupInstructions ? (
+                      <span className="text-xs text-fg-muted">
+                        Counter note: <strong className="text-fg-secondary">{order.pickupInstructions}</strong>
+                      </span>
+                    ) : (
+                      <span />
+                    )}
 
-                  {canCancel && (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      data-testid={`cancel-order-${order.orderNumber}`}
-                      onClick={() => setConfirmCancelOrder(order)}
-                    >
-                      Cancel Pre-Order
-                    </Button>
-                  )}
-                </div>
+                    {canCancel && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        data-testid={`cancel-order-${order.orderNumber}`}
+                        onClick={() => setConfirmCancelOrder(order)}
+                      >
+                        Cancel Pre-Order
+                      </Button>
+                    )}
+                  </div>
+                )}
               </Card>
             );
           })}

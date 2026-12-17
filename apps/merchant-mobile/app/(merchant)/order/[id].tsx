@@ -1,8 +1,15 @@
-import { OrderStatus, OrderSummary } from '@quickpick/shared-types';
+import {
+  OrderItemKind,
+  OrderStatus,
+  OrderSummary,
+  PaymentMethod,
+  PaymentStatus,
+  ScheduleMode,
+} from '@quickpick/shared-types';
 import { canTransitionOrderStatus } from '@quickpick/validation';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MerchantHeader } from '../../../src/components/MerchantHeader';
 import {
   MerchantBadge,
@@ -28,6 +35,8 @@ export default function MerchantOrderDetailScreen() {
   const [loading, setLoading] = useState(!order);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
 
   const loadOrder = useCallback(async () => {
     if (!authToken || !id) return;
@@ -49,13 +58,15 @@ export default function MerchantOrderDetailScreen() {
     }
   }, [authToken, id, loadOrder]);
 
-  const handleTransition = async (next: OrderStatus) => {
+  const handleTransition = async (next: OrderStatus, reason?: string) => {
     if (!order) return;
     setError(null);
     setUpdating(true);
     try {
-      const updated = await changeOrderStatus(order.id, next);
+      const updated = await changeOrderStatus(order.id, next, reason);
       setOrder(updated);
+      setRejecting(false);
+      setRejectionReason('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Order update failed.');
     } finally {
@@ -64,6 +75,11 @@ export default function MerchantOrderDetailScreen() {
   };
 
   const statusMeta = order ? ORDER_STATUS_META[order.status] : null;
+  const otpVisible =
+    order &&
+    order.status !== OrderStatus.PENDING &&
+    order.status !== OrderStatus.CANCELLED &&
+    order.status !== OrderStatus.REJECTED;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
@@ -103,6 +119,11 @@ export default function MerchantOrderDetailScreen() {
                   {order.customerEmail}
                 </Text>
               ) : null}
+              {order.customerPhone ? (
+                <Text style={[styles.subText, { color: colors.fgSecondary }]}>
+                  Mobile: {order.customerPhone}
+                </Text>
+              ) : null}
 
               <View
                 style={[
@@ -110,14 +131,54 @@ export default function MerchantOrderDetailScreen() {
                   { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
                 ]}
               >
-                <Text style={[styles.boxLabel, { color: colors.fgMuted }]}>Pickup Window</Text>
+                <Text style={[styles.boxLabel, { color: colors.fgMuted }]}>
+                  {order.scheduleMode === ScheduleMode.PICKUP_AT
+                    ? 'Pickup At Schedule'
+                    : 'Ready By Deadline'}
+                </Text>
                 <Text style={[styles.boxVal, { color: colors.fg }]}>
                   {order.pickupWindowLabel}
                 </Text>
                 <Text style={[styles.boxSub, { color: colors.fgMuted }]}>
-                  Placed {formatShortDateTime(order.createdAt)}
+                  Payment:{' '}
+                  {order.paymentMethod === PaymentMethod.UPI_DEMO
+                    ? `UPI Demo (${order.paymentStatus ?? PaymentStatus.DEMO_PENDING})`
+                    : 'Cash at Shop'}{' '}
+                  · Placed {formatShortDateTime(order.createdAt)}
                 </Text>
               </View>
+
+              {otpVisible && (
+                <View
+                  style={[
+                    styles.box,
+                    {
+                      backgroundColor: colors.brandSoft,
+                      borderColor: `${colors.brand}45`,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    },
+                  ]}
+                >
+                  <Text style={[styles.boxLabel, { color: colors.brandSoftFg }]}>
+                    Pickup OTP
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 18,
+                      fontWeight: '900',
+                      letterSpacing: 3,
+                      color: colors.fg,
+                      flexShrink: 0,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {order.pickupCode}
+                  </Text>
+                </View>
+              )}
 
               {order.notes ? (
                 <View
@@ -132,6 +193,22 @@ export default function MerchantOrderDetailScreen() {
                   <Text style={[styles.boxVal, { color: colors.fg }]}>{order.notes}</Text>
                 </View>
               ) : null}
+
+              {order.status === OrderStatus.REJECTED && order.rejectionReason ? (
+                <View
+                  style={[
+                    styles.box,
+                    { backgroundColor: colors.dangerBg, borderColor: `${colors.dangerFg}40` },
+                  ]}
+                >
+                  <Text style={[styles.boxLabel, { color: colors.dangerFg }]}>
+                    Rejection Reason
+                  </Text>
+                  <Text style={[styles.boxVal, { color: colors.fg }]}>
+                    {order.rejectionReason}
+                  </Text>
+                </View>
+              ) : null}
             </MerchantCard>
 
             <MerchantCard style={{ gap: 10 }}>
@@ -141,19 +218,24 @@ export default function MerchantOrderDetailScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.itemName, { color: colors.fg }]}>
                       {item.quantity}x {item.productNameSnapshot}
+                      {item.itemKind === OrderItemKind.CUSTOM_TEXT ? ' [Custom Request]' : ''}
                     </Text>
                     <Text style={[styles.itemUnit, { color: colors.fgMuted }]}>
-                      {formatPriceMinor(item.unitPriceMinor)} each
+                      {item.itemKind === OrderItemKind.CUSTOM_TEXT && item.unitPriceMinor === 0
+                        ? 'No catalog price'
+                        : `${formatPriceMinor(item.unitPriceMinor)} each`}
                     </Text>
                   </View>
                   <Text style={[styles.itemTotal, { color: colors.fg }]}>
-                    {formatPriceMinor(item.unitPriceMinor * item.quantity)}
+                    {item.itemKind === OrderItemKind.CUSTOM_TEXT && item.unitPriceMinor === 0
+                      ? 'Unpriced'
+                      : formatPriceMinor(item.unitPriceMinor * item.quantity)}
                   </Text>
                 </View>
               ))}
               <View style={[styles.totalDivider, { borderTopColor: colors.border }]}>
                 <Text style={[styles.totalLabel, { color: colors.fgSecondary }]}>
-                  Pay at Pickup Total
+                  Order Total
                 </Text>
                 <Text style={[styles.totalAmount, { color: colors.fg }]}>
                   {formatPriceMinor(order.totalMinor)}
@@ -164,20 +246,63 @@ export default function MerchantOrderDetailScreen() {
             {/* Permitted Transitions */}
             <MerchantCard style={{ gap: 10 }}>
               <Text style={[styles.sectionTitle, { color: colors.fg }]}>Order Actions</Text>
-              {canTransitionOrderStatus(order.status, OrderStatus.CONFIRMED) && (
+              {canTransitionOrderStatus(order.status, OrderStatus.CONFIRMED) && !rejecting && (
                 <MerchantButton
-                  label="Accept Pre-Order"
+                  testID={`merchant-detail-accept-${order.orderNumber}`}
+                  label="Accept Order"
                   loading={updating}
                   onPress={() => void handleTransition(OrderStatus.CONFIRMED)}
                 />
               )}
               {canTransitionOrderStatus(order.status, OrderStatus.REJECTED) && (
-                <MerchantButton
-                  label="Reject Order"
-                  variant="danger"
-                  loading={updating}
-                  onPress={() => void handleTransition(OrderStatus.REJECTED)}
-                />
+                rejecting ? (
+                  <View style={{ gap: 8 }}>
+                    <TextInput
+                      testID={`merchant-detail-reject-reason-${order.orderNumber}`}
+                      value={rejectionReason}
+                      onChangeText={setRejectionReason}
+                      placeholder="Enter required reason for rejection..."
+                      placeholderTextColor={colors.fgMuted}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: colors.borderStrong,
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        color: colors.fg,
+                        backgroundColor: colors.surfaceMuted,
+                      }}
+                    />
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <MerchantButton
+                        label="Cancel"
+                        variant="outline"
+                        onPress={() => {
+                          setRejecting(false);
+                          setRejectionReason('');
+                        }}
+                        style={{ flex: 1 }}
+                      />
+                      <MerchantButton
+                        testID={`merchant-detail-confirm-reject-${order.orderNumber}`}
+                        label="Confirm Reject"
+                        variant="danger"
+                        loading={updating}
+                        disabled={!rejectionReason.trim()}
+                        onPress={() => void handleTransition(OrderStatus.REJECTED, rejectionReason.trim())}
+                        style={{ flex: 1 }}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <MerchantButton
+                    testID={`merchant-detail-reject-${order.orderNumber}`}
+                    label="Reject Order"
+                    variant="danger"
+                    loading={updating}
+                    onPress={() => setRejecting(true)}
+                  />
+                )
               )}
               {canTransitionOrderStatus(order.status, OrderStatus.PREPARING) && (
                 <MerchantButton
@@ -195,20 +320,10 @@ export default function MerchantOrderDetailScreen() {
               )}
               {order.status === OrderStatus.READY_FOR_PICKUP && (
                 <MerchantButton
-                  label="Go to 6-Digit Pickup Verification →"
+                  label="Open Pickup Verification Screen →"
                   variant="secondary"
                   onPress={() => router.push('/(merchant)/verify')}
                 />
-              )}
-              {order.status === OrderStatus.PICKED_UP && (
-                <Text style={[styles.completedText, { color: colors.successFg }]}>
-                  Completed & verified via customer pickup code.
-                </Text>
-              )}
-              {(order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REJECTED) && (
-                <Text style={[styles.completedText, { color: colors.dangerFg }]}>
-                  This order is closed ({order.status}).
-                </Text>
               )}
             </MerchantCard>
           </>
@@ -222,25 +337,25 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: 16, paddingBottom: 32, gap: 14 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  orderNum: { fontSize: 12, fontWeight: '700' },
+  orderNum: { fontSize: 13, fontWeight: '800' },
   customerTitle: { fontSize: 19, fontWeight: '900' },
   subText: { fontSize: 13 },
-  box: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 2 },
+  box: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 3 },
   boxLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
   boxVal: { fontSize: 14, fontWeight: '700' },
   boxSub: { fontSize: 12 },
-  sectionTitle: { fontSize: 15, fontWeight: '800' },
+  sectionTitle: { fontSize: 16, fontWeight: '800' },
   itemName: { fontSize: 14, fontWeight: '700' },
   itemUnit: { fontSize: 12 },
   itemTotal: { fontSize: 14, fontWeight: '800' },
   totalDivider: {
     borderTopWidth: 1,
     paddingTop: 10,
+    marginTop: 4,
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
   totalLabel: { fontSize: 14, fontWeight: '700' },
   totalAmount: { fontSize: 18, fontWeight: '900' },
-  completedText: { fontSize: 13, fontWeight: '700' },
 });
