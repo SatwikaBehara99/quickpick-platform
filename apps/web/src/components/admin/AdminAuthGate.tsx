@@ -1,7 +1,7 @@
 'use client';
 
 import { UserRole } from '@quickpick/shared-types';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useCustomerStore } from '@/components/customer/CustomerStoreProvider';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -9,16 +9,25 @@ import { Card } from '@/components/ui/Card';
 import { ShieldIcon } from '@/components/ui/Icons';
 import { Input } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { PORTAL_URLS } from '@/lib/portal';
+import { getPortalNavigationUrl } from '@/lib/portal';
 
 /** Guards `/admin` UI routes so only authenticated administrator accounts can view admin tools. */
 export function AdminAuthGate({ children }: { children: React.ReactNode }) {
   const { authUser, authLoading, signIn, signOut } = useCustomerStore();
 
+  const [clientPort, setClientPort] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setClientPort(window.location.port || null);
+    }
+  }, []);
+
+  const customerHref = getPortalNavigationUrl('customer', clientPort);
 
   if (authLoading) {
     return (
@@ -58,7 +67,7 @@ export function AdminAuthGate({ children }: { children: React.ReactNode }) {
           <Button variant="primary" onClick={signOut} data-testid="admin-switch-account">
             Sign Out & Switch Account
           </Button>
-          <a href={PORTAL_URLS.customer}>
+          <a href={customerHref}>
             <Button variant="outline">Open Customer Storefront</Button>
           </a>
         </div>
