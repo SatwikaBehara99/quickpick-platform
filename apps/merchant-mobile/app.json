@@ -30,6 +30,15 @@
     "plugins": [
       "expo-router",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "6a0d85e8-4210-44ba-9a39-689dd1746d3b"
+      }
+    },
+    "owner": "satwikabehara99"
   }
 }
