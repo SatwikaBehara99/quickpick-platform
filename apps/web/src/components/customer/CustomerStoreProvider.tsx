@@ -9,18 +9,21 @@ import {
   RequestOtpResponse,
   ScheduleMode,
   ShopSummary,
+  UserRole,
   UserSummary,
 } from '@quickpick/shared-types';
 import {
   findCatalogProductCandidates,
   matchCatalogProduct,
 } from '@quickpick/validation';
+import { usePathname } from 'next/navigation';
 import React, {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { PICKUP_SLOTS } from '@/data/demo-customer-data';
@@ -39,6 +42,18 @@ import {
   updateMyProfile as apiUpdateMyProfile,
   verifyCustomerOtp as apiVerifyCustomerOtp,
 } from '@/lib/api';
+import { PortalMode, resolvePortalFromPortOrPath } from '@/lib/portal';
+import {
+  ALL_PORTAL_MODES,
+  applyPortalAuthSuccess,
+  applyPortalHydrationError,
+  applyPortalHydrationSuccess,
+  applyPortalSignOut,
+  clearLegacySharedToken,
+  createInitialPortalSessions,
+  PortalSessionsState,
+  readPortalToken,
+} from '@/lib/portal-auth';
 import {
   CartItem,
   CustomCartItem,
@@ -54,7 +69,6 @@ interface ShopConflictPrompt {
   incomingProduct: ProductSummary;
 }
 
-const TOKEN_STORAGE_KEY = 'quickpick_access_token';
 const RECENT_SEARCHES_KEY = 'quickpick_recent_searches';
 const CART_STORAGE_KEY = 'quickpick_web_cart_v1';
 const SHOPPING_LIST_STORAGE_KEY = 'quickpick_web_shopping_list_v1';
@@ -168,6 +182,7 @@ interface CustomerStoreContextValue {
   recentSearches: string[];
   addRecentSearch: (query: string) => void;
   clearRecentSearches: () => void;
+  activePortal: PortalMode;
   authUser: UserSummary | null;
   authToken: string | null;
   authLoading: boolean;
@@ -254,6 +269,13 @@ interface CustomerStoreContextValue {
 const CustomerStoreContext = createContext<CustomerStoreContextValue | null>(null);
 
 export function CustomerStoreProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const [clientPort, setClientPort] = useState<string | null>(null);
+  const activePortal = useMemo(
+    () => resolvePortalFromPortOrPath(pathname, clientPort),
+    [pathname, clientPort],
+  );
+
   const [cities, setCities] = useState<CitySummary[]>([]);
   const [citiesLoading, setCitiesLoading] = useState(true);
   const [citiesError, setCitiesError] = useState<string | null>(null);
@@ -267,11 +289,26 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
 
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
-  const [authToken, setAuthToken] = useState<string | null>(null);
-  const [authUser, setAuthUser] = useState<UserSummary | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [sessionsByPortal, setSessionsByPortal] = useState<PortalSessionsState>(() =>
+    createInitialPortalSessions(true),
+  );
+  const authRevisionRef = useRef<Record<PortalMode, number>>({
+    customer: 0,
+    merchant: 0,
+    admin: 0,
+  });
+  const activeSession = sessionsByPortal[activePortal];
+  const authToken = activeSession.token;
+  const authUser = activeSession.user;
+  const authLoading = activeSession.loading;
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setClientPort(window.location.port || null);
+    }
+  }, []);
 
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [customCartItems, setCustomCartItems] = useState<CustomCartItem[]>([]);
@@ -407,31 +444,48 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   }, []);
 
   useEffect(() => {
-    const storedToken =
-      typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
-    if (!storedToken) {
-      setAuthLoading(false);
+    if (typeof window === 'undefined') {
+      setSessionsByPortal(createInitialPortalSessions(false));
       return;
     }
 
-    fetchMe(storedToken)
-      .then((user) => {
-        setAuthToken(storedToken);
-        setAuthUser(user);
-      })
-      .catch((err) => {
-        // Preserve session on temporary server/network outages; clear only on 401/403 auth failure
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-          setAuthToken(null);
-          setAuthUser(null);
-        } else {
-          setAuthToken(storedToken);
-        }
-      })
-      .finally(() => {
-        setAuthLoading(false);
-      });
+    const storage = window.localStorage;
+    clearLegacySharedToken(storage);
+
+    let active = true;
+    for (const portal of ALL_PORTAL_MODES) {
+      const storedToken = readPortalToken(portal, storage);
+      const startRevision = authRevisionRef.current[portal];
+
+      if (!storedToken) {
+        setSessionsByPortal((prev) =>
+          authRevisionRef.current[portal] === startRevision
+            ? { ...prev, [portal]: { token: null, user: null, loading: false } }
+            : prev,
+        );
+        continue;
+      }
+
+      fetchMe(storedToken)
+        .then((user) => {
+          if (!active || authRevisionRef.current[portal] !== startRevision) return;
+          setSessionsByPortal((prev) =>
+            applyPortalHydrationSuccess(prev, portal, storedToken, user, storage),
+          );
+        })
+        .catch((err) => {
+          if (!active || authRevisionRef.current[portal] !== startRevision) return;
+          const isAuthError =
+            err instanceof ApiError && (err.status === 401 || err.status === 403);
+          setSessionsByPortal((prev) =>
+            applyPortalHydrationError(prev, portal, storedToken, isAuthError, storage),
+          );
+        });
+    }
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const addRecentSearch = useCallback((query: string) => {
@@ -522,13 +576,24 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     return null;
   }, [deviceCoords, selectedCity]);
 
-  const signIn = useCallback(async (identifier: string, password: string) => {
-    const res = await loginUser({ identifier, password });
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken);
-    setAuthToken(res.accessToken);
-    setAuthUser(res.user);
-    setIsAuthModalOpen(false);
-  }, []);
+  const signIn = useCallback(
+    async (identifier: string, password: string) => {
+      const targetPortal = activePortal;
+      const res = await loginUser({ identifier, password });
+      if (targetPortal === 'customer' && res.user.role !== UserRole.CUSTOMER) {
+        throw new Error(
+          'Customer account required. Merchants and Administrators must sign in through their dedicated portal.',
+        );
+      }
+      authRevisionRef.current[targetPortal] += 1;
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      setSessionsByPortal((prev) =>
+        applyPortalAuthSuccess(prev, targetPortal, res, storage),
+      );
+      setIsAuthModalOpen(false);
+    },
+    [activePortal],
+  );
 
   const registerAccount = useCallback(
     async (fullName: string, email: string, password: string, phone?: string) => {
@@ -538,9 +603,11 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
         phone: phone?.trim() || undefined,
         password,
       });
-      window.localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken);
-      setAuthToken(res.accessToken);
-      setAuthUser(res.user);
+      authRevisionRef.current.customer += 1;
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      setSessionsByPortal((prev) =>
+        applyPortalAuthSuccess(prev, 'customer', res, storage),
+      );
       setIsAuthModalOpen(false);
     },
     [],
@@ -559,9 +626,11 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
       neighborhood?: string;
     }) => {
       const res = await registerMerchant(payload);
-      window.localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken);
-      setAuthToken(res.accessToken);
-      setAuthUser(res.user);
+      authRevisionRef.current.merchant += 1;
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      setSessionsByPortal((prev) =>
+        applyPortalAuthSuccess(prev, 'merchant', res, storage),
+      );
       setIsAuthModalOpen(false);
     },
     [],
@@ -576,24 +645,28 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   const verifyOtpSignIn = useCallback(
     async (identifier: string, otp: string, fullName?: string) => {
       const res = await apiVerifyCustomerOtp({ identifier, otp, fullName });
-      window.localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken);
-      setAuthToken(res.accessToken);
-      setAuthUser(res.user);
+      if (res.user.role !== UserRole.CUSTOMER) {
+        throw new Error('Customer account required for OTP sign in.');
+      }
+      authRevisionRef.current.customer += 1;
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      setSessionsByPortal((prev) =>
+        applyPortalAuthSuccess(prev, 'customer', res, storage),
+      );
       setIsAuthModalOpen(false);
     },
     [],
   );
 
   const signOut = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-    setAuthToken(null);
-    setAuthUser(null);
+    const targetPortal = activePortal;
+    authRevisionRef.current[targetPortal] += 1;
+    const storage = typeof window !== 'undefined' ? window.localStorage : null;
+    setSessionsByPortal((prev) => applyPortalSignOut(prev, targetPortal, storage));
     setIsProfileModalOpen(false);
     setNotifications([]);
     setUnreadNotificationCount(0);
-  }, []);
+  }, [activePortal]);
 
   const updateProfile = useCallback(
     async (payload: {
@@ -605,18 +678,29 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
       pincode?: string;
       profileNote?: string;
     }): Promise<UserSummary> => {
+      const targetPortal = activePortal;
       if (!authToken) {
         throw new Error('Please sign in first.');
       }
       const updated = await apiUpdateMyProfile(authToken, payload);
-      setAuthUser(updated);
+      setSessionsByPortal((prev) => ({
+        ...prev,
+        [targetPortal]: {
+          ...prev[targetPortal],
+          user: updated,
+        },
+      }));
       return updated;
     },
-    [authToken],
+    [activePortal, authToken],
   );
 
   useEffect(() => {
-    if (!authToken || !authUser) return;
+    if (!authToken || !authUser) {
+      setNotifications([]);
+      setUnreadNotificationCount(0);
+      return;
+    }
     let active = true;
     const poll = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -1051,6 +1135,7 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     recentSearches,
     addRecentSearch,
     clearRecentSearches,
+    activePortal,
     authUser,
     authToken,
     authLoading,

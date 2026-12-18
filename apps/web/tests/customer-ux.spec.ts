@@ -246,10 +246,19 @@ test.describe('Quick Pick Design System & Customer UX QA', () => {
       'Cancelled',
     );
 
-    // 6. Verify Merchant & Admin role gates block customer role cleanly
+    // 6. Verify Customer session does not auto-auth Merchant/Admin portals, while wrong-role login is blocked
     await page.goto('/merchant');
+    await expect(page.getByLabel('Merchant Email')).toBeVisible();
+    await page.getByLabel('Merchant Email').fill('customer@quickpick.local');
+    await page.getByLabel('Password').fill('QuickPick@2026');
+    await page.getByTestId('merchant-auth-submit').click();
     await expect(page.getByTestId('merchant-role-blocked')).toBeVisible();
+
     await page.goto('/admin');
+    await expect(page.getByLabel('Administrator Email')).toBeVisible();
+    await page.getByLabel('Administrator Email').fill('customer@quickpick.local');
+    await page.getByLabel('Password').fill('QuickPick@2026');
+    await page.getByTestId('admin-auth-submit').click();
     await expect(page.getByTestId('admin-role-blocked')).toBeVisible();
 
     telemetry.assertClean();

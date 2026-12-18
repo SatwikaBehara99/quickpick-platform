@@ -10,7 +10,7 @@ import { StoreIcon } from '@/components/ui/Icons';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { SHOP_CATEGORIES } from '@/data/demo-customer-data';
-import { PORTAL_URLS } from '@/lib/portal';
+import { getPortalNavigationUrl } from '@/lib/portal';
 
 const MERCHANT_CATEGORIES = SHOP_CATEGORIES.filter((c) => c !== 'All');
 
@@ -25,6 +25,7 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
     signOut,
   } = useCustomerStore();
 
+  const [clientPort, setClientPort] = useState<string | null>(null);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -37,6 +38,14 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
   const [shopAddress, setShopAddress] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setClientPort(window.location.port || null);
+    }
+  }, []);
+
+  const customerHref = getPortalNavigationUrl('customer', clientPort);
 
   useEffect(() => {
     if (cities.length > 0 && !cities.some((c) => c.id === cityId)) {
@@ -86,7 +95,7 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
           <Button variant="primary" onClick={signOut} data-testid="merchant-switch-account">
             Sign Out & Switch Account
           </Button>
-          <a href={PORTAL_URLS.customer}>
+          <a href={customerHref}>
             <Button variant="outline">Open Customer Storefront</Button>
           </a>
         </div>
