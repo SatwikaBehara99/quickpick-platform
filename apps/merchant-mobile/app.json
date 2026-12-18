@@ -4,8 +4,14 @@
     "slug": "quickpick-merchant",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "scheme": "quickpick-merchant",
     "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0F172A"
+    },
     "web": {
       "bundler": "metro"
     },
@@ -15,13 +21,24 @@
     },
     "android": {
       "package": "com.quickpick.merchant",
+      "versionCode": 1,
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0F172A"
       }
     },
     "plugins": [
       "expo-router",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "6a0d85e8-4210-44ba-9a39-689dd1746d3b"
+      }
+    },
+    "owner": "satwikabehara99"
   }
 }
