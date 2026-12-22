@@ -22,9 +22,9 @@ import { sanitizeCustomerRedirect } from '../../src/lib/format';
 import { useMobileTheme } from '../../src/theme/ThemeProvider';
 
 const isDemoOtpUiEnabled =
-  (typeof __DEV__ === 'boolean' && __DEV__) ||
-  process.env.NODE_ENV === 'development' ||
-  process.env.NODE_ENV === 'test';
+  typeof __DEV__ === 'boolean'
+    ? __DEV__
+    : process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
 
 export default function MobileAuthScreen() {
   const router = useRouter();

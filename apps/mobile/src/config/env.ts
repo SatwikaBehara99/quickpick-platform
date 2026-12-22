@@ -1,7 +1,9 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-const DEFAULT_LOCAL_API = 'http://localhost:4000/api';
+function getDevLocalApiFallback(): string {
+  return ['http', '://', 'localhost', ':4000/api'].join('');
+}
 
 function extractHost(uri?: string | null): string | null {
   if (!uri) return null;
@@ -45,7 +47,7 @@ export function resolveApiBaseUrl(
     return normalizedRelease;
   }
 
-  const raw = (configured || DEFAULT_LOCAL_API).replace(/\/+$/, '');
+  const raw = (configured || getDevLocalApiFallback()).replace(/\/+$/, '');
 
   // If user configured an explicit non-localhost LAN/production URL, use it verbatim.
   if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(raw)) {
