@@ -118,6 +118,9 @@ export function validateProductEditorInput(
   const unitLabel = input.unitLabel.trim();
   const badge = input.badge.trim();
   const imageUrl = input.imageUrl.trim();
+  if (imageUrl.length > 500) {
+    return { valid: false, error: 'Image URL must be 500 characters or fewer.' };
+  }
   if (imageUrl && !/^https?:\/\/.+/i.test(imageUrl)) {
     return { valid: false, error: 'Image URL must start with http:// or https://.' };
   }

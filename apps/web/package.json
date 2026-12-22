@@ -13,7 +13,7 @@
   "dependencies": {
     "@quickpick/shared-types": "*",
     "@quickpick/validation": "*",
-    "next": "^15.1.7",
+    "next": "^15.5.31",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },

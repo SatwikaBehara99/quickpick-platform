@@ -62,3 +62,31 @@ export async function removeSecureItem(key: string): Promise<void> {
     // ignore storage failure
   }
 }
+
+const nativePreferences = new Map<string, string>();
+
+/**
+ * Stores non-sensitive UI preferences outside SecureStore.
+ */
+export async function getPreferenceItem(key: string): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    try {
+      return getWebStorage()?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  }
+  return nativePreferences.get(key) ?? null;
+}
+
+export async function setPreferenceItem(key: string, value: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    try {
+      getWebStorage()?.setItem(key, value);
+    } catch {
+      // ignore storage failure
+    }
+    return;
+  }
+  nativePreferences.set(key, value);
+}

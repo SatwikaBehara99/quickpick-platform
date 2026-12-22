@@ -402,14 +402,13 @@ describe('Quick Pick Final Completion Flows (e2e)', () => {
       .send({ status: OrderStatus.REJECTED, rejectionReason: '  ' })
       .expect(400);
 
-    // 8. Merchant directly accepts in one step -> sees customer phone & newly generated pickup OTP
+    // 8. Merchant directly accepts in one step -> sees customer phone & masked OTP while customer sees plaintext OTP
     const confirmRes = await request(app.getHttpServer())
       .patch(`/api/orders/${orderId}/status`)
       .set('Authorization', `Bearer ${merchantToken}`)
       .send({ status: OrderStatus.CONFIRMED })
       .expect(200);
-    const confirmedPickupCode = confirmRes.body.pickupCode as string;
-    expect(confirmedPickupCode).toMatch(/^\d{6}$/);
+    expect(confirmRes.body.pickupCode).toBe('••••••');
     expect(confirmRes.body.customerPhone).toBe('+919876543210');
 
     // Customer sees "Your order has been accepted" notification & visible pickup OTP
@@ -428,7 +427,8 @@ describe('Quick Pick Final Completion Flows (e2e)', () => {
       .get(`/api/orders/${orderId}`)
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(200);
-    expect(custConfirmedRes.body.pickupCode).toBe(confirmedPickupCode);
+    const confirmedPickupCode = custConfirmedRes.body.pickupCode as string;
+    expect(confirmedPickupCode).toMatch(/^\d{6}$/);
 
     await request(app.getHttpServer())
       .patch(`/api/orders/${orderId}/status`)

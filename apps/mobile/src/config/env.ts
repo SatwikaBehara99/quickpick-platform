@@ -10,9 +10,16 @@ function extractHost(uri?: string | null): string | null {
   return host || null;
 }
 
+function isDevOrTestRuntime(): boolean {
+  if (typeof __DEV__ === 'boolean') return __DEV__;
+  const env = (process.env.NODE_ENV ?? '').trim().toLowerCase();
+  return env === 'development' || env === 'test';
+}
+
 /**
  * Resolves the backend API base URL for physical devices (via Expo hostUri / debuggerHost / linkingUri LAN IP),
  * Android emulators (10.0.2.2), iOS simulators, and Expo Web builds.
+ * Non-development release builds require an explicit HTTPS EXPO_PUBLIC_API_URL.
  */
 export function resolveApiBaseUrl(
   configuredUrl = process.env.EXPO_PUBLIC_API_URL,
@@ -20,8 +27,25 @@ export function resolveApiBaseUrl(
     Constants.expoGoConfig?.debuggerHost ??
     Constants.linkingUri,
   platformOs = Platform.OS,
+  isDevOrTest = isDevOrTestRuntime(),
 ): string {
-  const raw = (configuredUrl || DEFAULT_LOCAL_API).trim().replace(/\/+$/, '');
+  const configured = configuredUrl?.trim();
+  if (!isDevOrTest) {
+    if (!configured) {
+      throw new Error(
+        'EXPO_PUBLIC_API_URL must be explicitly set to an HTTPS URL for non-development builds.',
+      );
+    }
+    const normalizedRelease = configured.replace(/\/+$/, '');
+    if (!/^https:\/\//i.test(normalizedRelease)) {
+      throw new Error(
+        'Cleartext HTTP EXPO_PUBLIC_API_URL is forbidden in release builds; use HTTPS.',
+      );
+    }
+    return normalizedRelease;
+  }
+
+  const raw = (configured || DEFAULT_LOCAL_API).replace(/\/+$/, '');
 
   // If user configured an explicit non-localhost LAN/production URL, use it verbatim.
   if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(raw)) {

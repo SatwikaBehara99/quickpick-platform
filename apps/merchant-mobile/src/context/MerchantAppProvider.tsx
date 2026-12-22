@@ -47,6 +47,7 @@ interface MerchantAppContextValue {
   authToken: string | null;
   authUser: UserSummary | null;
   authLoading: boolean;
+  sessionRestoreError: string | null;
   shops: ShopSummary[];
   cities: CitySummary[];
   activeShop: ShopSummary | null;
@@ -57,6 +58,7 @@ interface MerchantAppContextValue {
   dataLoading: boolean;
   refreshing: boolean;
   dataError: string | null;
+  retryRestoreSession: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<UserSummary>;
   signOut: () => Promise<void>;
   refreshDashboard: (silent?: boolean) => Promise<void>;
@@ -94,6 +96,7 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<UserSummary | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [sessionRestoreError, setSessionRestoreError] = useState<string | null>(null);
 
   const [shops, setShops] = useState<ShopSummary[]>([]);
   const [selectedShopId, setSelectedShopIdState] = useState<string>('');
@@ -101,6 +104,8 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
     setSelectedShopIdState(shopId);
     if (shopId) {
       void setSecureItem(MERCHANT_SHOP_KEY, shopId);
+    } else {
+      void removeSecureItem(MERCHANT_SHOP_KEY);
     }
   }, []);
   const [summary, setSummary] = useState<MerchantDashboardSummary | null>(null);
@@ -108,63 +113,87 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
   const [dataLoading, setDataLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const restoreSession = useCallback(async () => {
+    if (mountedRef.current) {
+      setAuthLoading(true);
+      setSessionRestoreError(null);
+    }
+    try {
+      const [stored, savedShopId] = await Promise.all([
+        getSecureItem(MERCHANT_TOKEN_KEY),
+        getSecureItem(MERCHANT_SHOP_KEY),
+      ]);
+      if (savedShopId && mountedRef.current) {
+        setSelectedShopIdState(savedShopId);
+      }
+      if (!stored) {
+        if (mountedRef.current) {
+          setAuthToken(null);
+          setAuthUser(null);
+          setAuthLoading(false);
+        }
+        return;
+      }
+      const me = await fetchMe(stored);
+      if (me.role !== UserRole.MERCHANT) {
+        await Promise.all([
+          removeSecureItem(MERCHANT_TOKEN_KEY),
+          removeSecureItem(MERCHANT_SHOP_KEY),
+        ]);
+        if (mountedRef.current) {
+          setAuthToken(null);
+          setAuthUser(null);
+          setSelectedShopIdState('');
+        }
+        return;
+      }
+      if (mountedRef.current) {
+        setAuthToken(stored);
+        setAuthUser(me);
+        setSessionRestoreError(null);
+      }
+    } catch (err) {
+      // Clear stored token only on explicit auth/role rejection; preserve during offline restarts
+      if (
+        err instanceof MerchantApiError &&
+        (err.statusCode === 401 || err.statusCode === 403)
+      ) {
+        await Promise.all([
+          removeSecureItem(MERCHANT_TOKEN_KEY),
+          removeSecureItem(MERCHANT_SHOP_KEY),
+        ]);
+        if (mountedRef.current) {
+          setAuthToken(null);
+          setAuthUser(null);
+          setSelectedShopIdState('');
+          setSessionRestoreError(null);
+        }
+      } else if (mountedRef.current) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Network unavailable while restoring session.';
+        setSessionRestoreError(message);
+        setDataError(message);
+      }
+    } finally {
+      if (mountedRef.current) setAuthLoading(false);
+    }
+  }, []);
 
   // Restore saved JWT session safely and enforce MERCHANT role
   useEffect(() => {
-    let active = true;
-    async function restoreSession() {
-      try {
-        const [stored, savedShopId] = await Promise.all([
-          getSecureItem(MERCHANT_TOKEN_KEY),
-          getSecureItem(MERCHANT_SHOP_KEY),
-        ]);
-        if (savedShopId && active) {
-          setSelectedShopIdState(savedShopId);
-        }
-        if (!stored) {
-          if (active) setAuthLoading(false);
-          return;
-        }
-        const me = await fetchMe(stored);
-        if (me.role !== UserRole.MERCHANT) {
-          await removeSecureItem(MERCHANT_TOKEN_KEY);
-          if (active) {
-            setAuthToken(null);
-            setAuthUser(null);
-          }
-          return;
-        }
-        if (active) {
-          setAuthToken(stored);
-          setAuthUser(me);
-        }
-      } catch (err) {
-        // Clear stored token only on explicit auth/role rejection; preserve during offline restarts
-        if (
-          err instanceof MerchantApiError &&
-          (err.statusCode === 401 || err.statusCode === 403)
-        ) {
-          await removeSecureItem(MERCHANT_TOKEN_KEY);
-          if (active) {
-            setAuthToken(null);
-            setAuthUser(null);
-          }
-        } else if (active) {
-          setDataError(
-            err instanceof Error
-              ? err.message
-              : 'Network unavailable while restoring session.',
-          );
-        }
-      } finally {
-        if (active) setAuthLoading(false);
-      }
-    }
     void restoreSession();
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [restoreSession]);
 
   const activeShop = useMemo(
     () => shops.find((s) => s.id === selectedShopId) ?? shops[0] ?? null,
@@ -265,18 +294,30 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
 
   const signIn = useCallback(async (email: string, password: string): Promise<UserSummary> => {
     const auth = await loginMerchant(email, password);
+    if (auth.user.role !== UserRole.MERCHANT) {
+      throw new Error(
+        'This account is not a merchant account. Please use the Customer app or Admin portal.',
+      );
+    }
+    await removeSecureItem(MERCHANT_SHOP_KEY);
     await setSecureItem(MERCHANT_TOKEN_KEY, auth.accessToken);
+    setSessionRestoreError(null);
+    setSelectedShopIdState('');
     setAuthToken(auth.accessToken);
     setAuthUser(auth.user);
     return auth.user;
   }, []);
 
   const signOut = useCallback(async () => {
-    await removeSecureItem(MERCHANT_TOKEN_KEY);
+    await Promise.all([
+      removeSecureItem(MERCHANT_TOKEN_KEY),
+      removeSecureItem(MERCHANT_SHOP_KEY),
+    ]);
     setAuthToken(null);
     setAuthUser(null);
+    setSessionRestoreError(null);
     setShops([]);
-    setSelectedShopId('');
+    setSelectedShopIdState('');
     setSummary(null);
     setOrders([]);
     setDataError(null);
@@ -402,6 +443,7 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       authToken,
       authUser,
       authLoading,
+      sessionRestoreError,
       shops,
       cities,
       activeShop,
@@ -412,6 +454,7 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       dataLoading,
       refreshing,
       dataError,
+      retryRestoreSession: restoreSession,
       signIn,
       signOut,
       refreshDashboard,
@@ -437,6 +480,8 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       orders,
       refreshDashboard,
       refreshing,
+      restoreSession,
+      sessionRestoreError,
       updateProfile,
       saveProduct,
       selectedShopId,

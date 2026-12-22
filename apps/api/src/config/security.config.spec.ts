@@ -221,6 +221,14 @@ describe('Security Configuration Helpers (QP-12A)', () => {
     expect(() => assertNoSecretCliArgs(['--password-stdin'])).not.toThrow();
 
     expect(() => assertSeedAllowed('production')).toThrow(/seed\.ts/i);
+    expect(() => assertSeedAllowed(undefined)).toThrow(/seed\.ts/i);
+    expect(() => assertSeedAllowed('staging')).toThrow(/seed\.ts/i);
     expect(() => assertSeedAllowed('development')).not.toThrow();
+
+    // Unset or empty NODE_ENV must fail closed (treat as non-development)
+    expect(() => resolveJwtSecret(makeConfig({}))).toThrow(/JWT_SECRET/);
+    expect(() => resolveCorsOrigins(makeConfig({ NODE_ENV: '' }))).toThrow(/CORS_ORIGINS/);
+    expect(isSwaggerEnabled(makeConfig({}))).toBe(false);
+    expect(resolveTrustProxyHops(makeConfig({}))).toBe(1);
   });
 });

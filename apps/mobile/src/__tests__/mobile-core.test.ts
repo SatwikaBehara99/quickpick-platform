@@ -39,6 +39,7 @@ jest.mock('react-native', () => ({
 }));
 
 import { resolveApiBaseUrl } from '../config/env';
+import { sanitizeCustomerRedirect } from '../lib/format';
 import {
   applyAddToCart,
   applyUpdateCartQuantity,
@@ -624,5 +625,25 @@ describe('Mobile API client', () => {
     expect(restored.scheduleMode).toBe(ScheduleMode.PICKUP_AT);
     expect(restored.paymentMethod).toBe(PaymentMethod.UPI_DEMO);
     expect(parsePersistedMobileCart(payload, 'user-b').customItems).toEqual([]);
+  });
+
+  it('enforces HTTPS API URLs in release builds and sanitizes customer redirect paths', () => {
+    expect(() => resolveApiBaseUrl(undefined, null, 'android', false)).toThrow(
+      /EXPO_PUBLIC_API_URL/,
+    );
+    expect(() =>
+      resolveApiBaseUrl('http://api.example.com/api', null, 'android', false),
+    ).toThrow(/HTTPS/i);
+    expect(
+      resolveApiBaseUrl('https://api.example.com/api/', null, 'android', false),
+    ).toBe('https://api.example.com/api');
+
+    expect(sanitizeCustomerRedirect('/checkout')).toBe('/checkout');
+    expect(sanitizeCustomerRedirect('/order/ord-1?from=checkout')).toBe(
+      '/order/ord-1?from=checkout',
+    );
+    expect(sanitizeCustomerRedirect('https://evil.example')).toBeNull();
+    expect(sanitizeCustomerRedirect('//evil.example')).toBeNull();
+    expect(sanitizeCustomerRedirect('/(merchant)')).toBeNull();
   });
 });

@@ -189,9 +189,6 @@ interface CustomerStoreContextValue {
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
-  isProfileModalOpen: boolean;
-  openProfileModal: () => void;
-  closeProfileModal: () => void;
   updateProfile: (payload: {
     fullName?: string;
     phone?: string;
@@ -302,7 +299,6 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   const authUser = activeSession.user;
   const authLoading = activeSession.loading;
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -663,7 +659,6 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     authRevisionRef.current[targetPortal] += 1;
     const storage = typeof window !== 'undefined' ? window.localStorage : null;
     setSessionsByPortal((prev) => applyPortalSignOut(prev, targetPortal, storage));
-    setIsProfileModalOpen(false);
     setNotifications([]);
     setUnreadNotificationCount(0);
   }, [activePortal]);
@@ -1142,9 +1137,6 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     isAuthModalOpen,
     openAuthModal: () => setIsAuthModalOpen(true),
     closeAuthModal: () => setIsAuthModalOpen(false),
-    isProfileModalOpen,
-    openProfileModal: () => setIsProfileModalOpen(true),
-    closeProfileModal: () => setIsProfileModalOpen(false),
     updateProfile,
     signIn,
     registerAccount,

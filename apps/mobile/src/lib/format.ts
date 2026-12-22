@@ -53,3 +53,33 @@ export const ORDER_STATUS_META: Record<
   [OrderStatus.CANCELLED]: { label: 'Cancelled', tone: 'danger' },
   [OrderStatus.REJECTED]: { label: 'Rejected', tone: 'danger' },
 };
+
+const ALLOWED_CUSTOMER_REDIRECT_PREFIXES = [
+  '/(customer)',
+  '/checkout',
+  '/explore',
+  '/list',
+  '/orders',
+  '/shop/',
+  '/order/',
+];
+
+export function sanitizeCustomerRedirect(rawRedirect?: string | null): string | null {
+  if (!rawRedirect) return null;
+  const trimmed = rawRedirect.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
+    return null;
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || trimmed.includes('\\')) {
+    return null;
+  }
+  const pathOnly = trimmed.split('?')[0].split('#')[0];
+  if (
+    ALLOWED_CUSTOMER_REDIRECT_PREFIXES.some(
+      (prefix) => pathOnly === prefix || pathOnly.startsWith(prefix),
+    )
+  ) {
+    return trimmed;
+  }
+  return null;
+}

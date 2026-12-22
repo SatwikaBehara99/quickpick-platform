@@ -135,6 +135,7 @@ export class CatalogService {
             neighborhood: true,
             status: true,
             isOpen: true,
+            owner: { select: { isActive: true } },
           },
         },
       },
@@ -143,14 +144,16 @@ export class CatalogService {
     if (
       !product ||
       product.shop.status !== ShopStatus.APPROVED ||
+      product.shop.owner?.isActive === false ||
       product.moderationStatus !== ProductModerationStatus.APPROVED
     ) {
       throw new NotFoundException('Product not found.');
     }
 
+    const { owner: _owner, ...safeShop } = product.shop;
     return {
       ...this.toProductSummary(product),
-      shop: product.shop,
+      shop: safeShop,
     };
   }
 
@@ -158,7 +161,7 @@ export class CatalogService {
     const rows = await this.prisma.product.findMany({
       where: {
         moderationStatus: ProductModerationStatus.APPROVED,
-        shop: { status: ShopStatus.APPROVED },
+        shop: { status: ShopStatus.APPROVED, owner: { isActive: true } },
       },
       select: { category: true },
       distinct: ['category'],

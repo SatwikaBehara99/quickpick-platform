@@ -76,6 +76,7 @@ export class ShopsService {
 
     const shops = await this.prisma.shop.findMany({
       where,
+      take: 250,
       include: {
         city: true,
         products: {
@@ -217,7 +218,7 @@ export class ShopsService {
         latitude: dto.latitude,
         longitude: dto.longitude,
         status: ShopStatus.PENDING_APPROVAL,
-        isOpen: dto.isOpen ?? true,
+        isOpen: false,
         prepMinutesMin: prepMin,
         prepMinutesMax: prepMax,
         openHours: dto.openHours?.trim() ?? '9:00 AM – 9:00 PM',

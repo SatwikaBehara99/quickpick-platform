@@ -75,11 +75,13 @@ export default function MerchantOrderDetailScreen() {
   };
 
   const statusMeta = order ? ORDER_STATUS_META[order.status] : null;
-  const otpVisible =
+  const showOtpBox =
     order &&
-    order.status !== OrderStatus.PENDING &&
-    order.status !== OrderStatus.CANCELLED &&
-    order.status !== OrderStatus.REJECTED;
+    (order.status === OrderStatus.CONFIRMED ||
+      order.status === OrderStatus.PREPARING ||
+      order.status === OrderStatus.READY_FOR_PICKUP ||
+      order.status === OrderStatus.PICKED_UP);
+  const otpVerified = order?.status === OrderStatus.PICKED_UP;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
@@ -148,7 +150,7 @@ export default function MerchantOrderDetailScreen() {
                 </Text>
               </View>
 
-              {otpVisible && (
+              {showOtpBox && (
                 <View
                   style={[
                     styles.box,
@@ -162,7 +164,7 @@ export default function MerchantOrderDetailScreen() {
                   ]}
                 >
                   <Text style={[styles.boxLabel, { color: colors.brandSoftFg }]}>
-                    Pickup OTP
+                    {otpVerified ? 'Verified Pickup OTP' : 'Customer Holds OTP'}
                   </Text>
                   <Text
                     numberOfLines={1}
@@ -175,7 +177,7 @@ export default function MerchantOrderDetailScreen() {
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    {order.pickupCode}
+                    {otpVerified ? order.pickupCode : '••••••'}
                   </Text>
                 </View>
               )}

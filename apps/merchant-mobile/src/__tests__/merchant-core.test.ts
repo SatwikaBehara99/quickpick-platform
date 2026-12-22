@@ -24,7 +24,13 @@ jest.mock('react-native', () => ({
 
 import { resolveApiBaseUrl } from '../config/env';
 import { validateProductEditorInput } from '../lib/format';
-import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
+import {
+  getPreferenceItem,
+  getSecureItem,
+  removeSecureItem,
+  setPreferenceItem,
+  setSecureItem,
+} from '../lib/storage';
 import {
   MerchantApiError,
   createMerchantProduct,
@@ -333,5 +339,38 @@ describe('Merchant API client & role/lifecycle protections', () => {
     expect(patchUrl).toMatch(/\/shops\/shop-new$/);
     expect(patchInit.method).toBe('PATCH');
     expect((patchInit.headers as Record<string, string>).Authorization).toBe('Bearer m-jwt');
+  });
+
+  it('enforces HTTPS API URLs in release builds and stores theme outside SecureStore', async () => {
+    expect(() => resolveApiBaseUrl(undefined, null, 'android', false)).toThrow(
+      /EXPO_PUBLIC_API_URL/,
+    );
+    expect(() =>
+      resolveApiBaseUrl('http://merchant-api.example/api', null, 'android', false),
+    ).toThrow(/HTTPS/i);
+    expect(
+      resolveApiBaseUrl('https://merchant-api.example/api/', null, 'android', false),
+    ).toBe('https://merchant-api.example/api');
+
+    mockPlatformOs = 'android';
+    jest.clearAllMocks();
+    await setPreferenceItem('quickpick_merchant_mobile_theme', 'dark');
+    expect(await getPreferenceItem('quickpick_merchant_mobile_theme')).toBe('dark');
+    expect(mockSecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(mockSecureStore.getItemAsync).not.toHaveBeenCalled();
+
+    const longUrl = `https://cdn.example.com/${'a'.repeat(500)}`;
+    const invalid = validateProductEditorInput({
+      name: 'Tea',
+      category: 'Grocery',
+      priceRupees: '50',
+      stockCount: '5',
+      description: '',
+      unitLabel: '',
+      badge: '',
+      imageUrl: longUrl,
+      isAvailable: true,
+    });
+    expect(invalid.valid).toBe(false);
   });
 });

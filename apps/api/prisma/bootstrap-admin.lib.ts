@@ -60,11 +60,12 @@ export function assertNoSecretCliArgs(argv: string[]): void {
   }
 }
 
-/** Blocks development seed execution whenever NODE_ENV is production. */
+/** Blocks development seed.ts unless NODE_ENV is explicitly "development" or "test". */
 export function assertSeedAllowed(nodeEnv?: string | null): void {
-  if ((nodeEnv || '').trim().toLowerCase() === 'production') {
+  const normalized = (nodeEnv ?? '').trim().toLowerCase();
+  if (normalized !== 'development' && normalized !== 'test') {
     throw new Error(
-      'Refusing to run development seed.ts when NODE_ENV=production. Use prisma:bootstrap-admin instead.',
+      `Refusing to run development seed.ts unless NODE_ENV is explicitly "development" or "test" (received "${normalized || 'unset'}"). Use prisma:bootstrap-admin instead.`,
     );
   }
 }

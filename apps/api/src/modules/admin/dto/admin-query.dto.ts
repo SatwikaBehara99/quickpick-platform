@@ -15,6 +15,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -24,6 +25,7 @@ export class AdminPaginationQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   search?: string;
 
   @ApiPropertyOptional({ default: 1 })
@@ -80,16 +82,21 @@ export class AdminOrdersQueryDto extends AdminPaginationQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   shopId?: string;
 
   @ApiPropertyOptional({ example: '2026-12-01' })
   @IsOptional()
   @IsString()
+  @MaxLength(32)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dateFrom must be YYYY-MM-DD' })
   dateFrom?: string;
 
   @ApiPropertyOptional({ example: '2026-12-31' })
   @IsOptional()
   @IsString()
+  @MaxLength(32)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dateTo must be YYYY-MM-DD' })
   dateTo?: string;
 }
 

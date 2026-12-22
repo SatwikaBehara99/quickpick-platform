@@ -85,10 +85,8 @@ export function MerchantOrderCard({ order, onUpdateStatus }: MerchantOrderCardPr
     void runAction(OrderStatus.REJECTED, { rejectionReason: clean });
   };
 
-  const otpVisible =
-    order.status !== OrderStatus.PENDING &&
-    order.status !== OrderStatus.CANCELLED &&
-    order.status !== OrderStatus.REJECTED;
+  const otpVerified = order.status === OrderStatus.PICKED_UP;
+  const otpPending = order.status === OrderStatus.PENDING;
 
   return (
     <>
@@ -149,7 +147,7 @@ export function MerchantOrderCard({ order, onUpdateStatus }: MerchantOrderCardPr
                 data-testid={`merchant-pickup-code-${order.orderNumber}`}
                 className="whitespace-nowrap font-mono text-sm font-bold tracking-[0.18em] text-fg tabular-nums"
               >
-                {otpVisible ? order.pickupCode : 'Pending Accept'}
+                {otpVerified ? order.pickupCode : otpPending ? 'Pending Accept' : '••••••'}
               </div>
             </div>
           </div>

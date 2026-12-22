@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { OrderStatus, ShopStatus, UserRole } from '@quickpick/shared-types';
 import { OrdersService } from './orders.service';
@@ -21,7 +22,7 @@ describe('OrdersService', () => {
   let mockPrisma: {
     $transaction: jest.Mock;
     shop: { findUnique: jest.Mock };
-    order: { findMany: jest.Mock };
+    order: { findMany: jest.Mock; groupBy: jest.Mock; aggregate: jest.Mock };
   };
   let ordersService: OrdersService;
 
@@ -44,7 +45,11 @@ describe('OrdersService', () => {
     mockPrisma = {
       $transaction: jest.fn(async (cb: (tx: typeof txMock) => unknown) => cb(txMock)),
       shop: { findUnique: jest.fn() },
-      order: { findMany: jest.fn() },
+      order: {
+        findMany: jest.fn(),
+        groupBy: jest.fn(),
+        aggregate: jest.fn(),
+      },
     };
     ordersService = new OrdersService(mockPrisma as never);
   });
@@ -142,14 +147,16 @@ describe('OrdersService', () => {
   });
 
   it('computes merchant dashboard summary counts and today sales accurately', async () => {
-    const now = new Date();
-    mockPrisma.order.findMany.mockResolvedValue([
-      { status: OrderStatus.PENDING, totalMinor: 20000, createdAt: now },
-      { status: OrderStatus.PREPARING, totalMinor: 15000, createdAt: now },
-      { status: OrderStatus.READY_FOR_PICKUP, totalMinor: 30000, createdAt: now },
-      { status: OrderStatus.PICKED_UP, totalMinor: 40000, createdAt: now },
-      { status: OrderStatus.REJECTED, totalMinor: 50000, createdAt: now },
+    mockPrisma.order.groupBy.mockResolvedValue([
+      { status: OrderStatus.PENDING, _count: { _all: 1 } },
+      { status: OrderStatus.PREPARING, _count: { _all: 1 } },
+      { status: OrderStatus.READY_FOR_PICKUP, _count: { _all: 1 } },
+      { status: OrderStatus.PICKED_UP, _count: { _all: 1 } },
+      { status: OrderStatus.REJECTED, _count: { _all: 1 } },
     ]);
+    mockPrisma.order.aggregate
+      .mockResolvedValueOnce({ _count: { _all: 5 } })
+      .mockResolvedValueOnce({ _sum: { totalMinor: 20000 + 15000 + 30000 + 40000 } });
 
     const summary = await ordersService.getMerchantSummary('merch-1');
 
@@ -272,7 +279,7 @@ describe('OrdersService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('masks pickupCode for both customer and merchant while PENDING and reveals it to both once accepted', async () => {
+  it('masks pickupCode for customer while PENDING, reveals to customer once accepted, and masks from merchant until PICKED_UP', async () => {
     const sampleOrder = {
       id: 'ord-masked',
       orderNumber: 'QP-20261209-1001',
@@ -322,14 +329,14 @@ describe('OrdersService', () => {
       .mockResolvedValue(readyOrder);
 
     const merchListReady = await ordersService.listMerchantOrders('merch-1');
-    expect(merchListReady[0]?.pickupCode).toBe('749201');
+    expect(merchListReady[0]?.pickupCode).toBe('••••••');
 
     const merchDetailReady = await ordersService.getOrderById('ord-masked', {
       userId: 'merch-1',
       email: 'm@quickpick.local',
       role: UserRole.MERCHANT,
     });
-    expect(merchDetailReady.pickupCode).toBe('749201');
+    expect(merchDetailReady.pickupCode).toBe('••••••');
 
     const custDetailReady = await ordersService.getOrderById('ord-masked', {
       userId: 'cust-1',
@@ -337,6 +344,15 @@ describe('OrdersService', () => {
       role: UserRole.CUSTOMER,
     });
     expect(custDetailReady.pickupCode).toBe('749201');
+
+    const pickedUpOrder = { ...sampleOrder, status: OrderStatus.PICKED_UP };
+    mockPrisma.order.findMany.mockResolvedValue([pickedUpOrder]);
+    (mockPrisma.order as unknown as { findUnique?: jest.Mock }).findUnique = jest
+      .fn()
+      .mockResolvedValue(pickedUpOrder);
+
+    const merchListPickedUp = await ordersService.listMerchantOrders('merch-1');
+    expect(merchListPickedUp[0]?.pickupCode).toBe('749201');
   });
 
   it('requires rejectionReason when rejecting and exposes reason on rejected order', async () => {
@@ -567,5 +583,41 @@ describe('OrdersService', () => {
       status: OrderStatus.PREPARING,
     });
     expect(mockNotifications.createNotification).not.toHaveBeenCalled();
+  });
+
+  it('blocks order fulfillment transitions when the shop is SUSPENDED or owner suspended', async () => {
+    txMock.order.findUnique.mockResolvedValueOnce({
+      id: 'ord-susp-1',
+      status: OrderStatus.PENDING,
+      pickupCode: '123456',
+      shop: {
+        ownerId: 'merch-1',
+        name: 'Suspended Shop',
+        address: 'Rd',
+        pickupInstructions: 'Counter',
+        status: ShopStatus.SUSPENDED,
+        owner: { isActive: true },
+      },
+      items: [],
+    });
+
+    await expect(
+      ordersService.updateOrderStatus('ord-susp-1', 'merch-1', {
+        status: OrderStatus.CONFIRMED,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('locks out repeated invalid pickup verification attempts with a temporary cooldown', async () => {
+    mockPrisma.order.findMany.mockResolvedValue([]);
+    for (let i = 0; i < 5; i++) {
+      await expect(
+        ordersService.verifyPickupByCode('merch-lockout', { pickupCode: '000000' }),
+      ).rejects.toThrow(NotFoundException);
+    }
+
+    await expect(
+      ordersService.verifyPickupByCode('merch-lockout', { pickupCode: '000000' }),
+    ).rejects.toThrow(/Too many invalid pickup verification attempts/i);
   });
 });

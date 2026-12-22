@@ -5,10 +5,22 @@ import * as bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
+  const otpTxMock = {
+    otpVerification: {
+      updateMany: jest.fn(),
+      create: jest.fn(),
+    },
+  };
   const mockPrisma = {
+    $transaction: jest.fn(async (cb: (tx: typeof otpTxMock) => unknown) => cb(otpTxMock)),
     user: {
       findUnique: jest.fn(),
       create: jest.fn(),
+    },
+    otpVerification: {
+      findFirst: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
     },
   };
   const mockJwtService = {
@@ -77,6 +89,48 @@ describe('AuthService', () => {
 
     await expect(
       authService.login({ email: 'user@example.com', password: 'WrongPass' }),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('revokes prior unconsumed OTPs in transaction and enforces atomic single-use OTP consumption', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      id: 'cust-1',
+      email: 'cust@quickpick.local',
+      phone: '+919876543210',
+      fullName: 'Aarav',
+      role: UserRole.CUSTOMER,
+      isActive: true,
+      createdAt: new Date(),
+    });
+    otpTxMock.otpVerification.updateMany.mockResolvedValue({ count: 1 });
+    otpTxMock.otpVerification.create.mockResolvedValue({ id: 'otp-2' });
+
+    const reqRes = await authService.requestCustomerOtp({
+      identifier: '+919876543210',
+    });
+    expect(reqRes.demoOtp).toMatch(/^\d{6}$/);
+    expect(otpTxMock.otpVerification.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ identifier: '+919876543210', consumedAt: null }),
+      }),
+    );
+
+    const bcryptHash = await bcrypt.hash(reqRes.demoOtp as string, 10);
+    mockPrisma.otpVerification.findFirst.mockResolvedValue({
+      id: 'otp-2',
+      identifier: '+919876543210',
+      codeHash: bcryptHash,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+      consumedAt: null,
+    });
+    // Simulate concurrent request already consuming the OTP
+    mockPrisma.otpVerification.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      authService.verifyCustomerOtp({
+        identifier: '+919876543210',
+        otp: reqRes.demoOtp as string,
+      }),
     ).rejects.toThrow(UnauthorizedException);
   });
 });

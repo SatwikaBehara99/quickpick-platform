@@ -1,6 +1,11 @@
 import React from 'react';
+import { MerchantAuthGate } from '@/components/merchant/MerchantAuthGate';
 import { AccountProfileView } from '@/components/profile/AccountProfileView';
 
 export default function MerchantProfilePage() {
-  return <AccountProfileView portal="merchant" />;
+  return (
+    <MerchantAuthGate>
+      <AccountProfileView portal="merchant" />
+    </MerchantAuthGate>
+  );
 }

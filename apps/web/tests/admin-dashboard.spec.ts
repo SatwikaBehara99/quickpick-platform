@@ -89,13 +89,17 @@ test.describe('Quick Pick Admin Dashboard QA', () => {
 
     let confirmedOtp = '';
     for (const nextStatus of ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP']) {
-      const stRes = await request.patch(`${API_BASE}/orders/${seededOrder.id}/status`, {
+      await request.patch(`${API_BASE}/orders/${seededOrder.id}/status`, {
         headers: { Authorization: `Bearer ${merchantToken}` },
         data: { status: nextStatus },
       });
       if (nextStatus === 'CONFIRMED') {
-        const body = (await stRes.json()) as { pickupCode: string };
-        confirmedOtp = body.pickupCode;
+        const custOrderRes = await request.get(`${API_BASE}/orders/${seededOrder.id}`, {
+          headers: { Authorization: `Bearer ${customerToken}` },
+        });
+        expect(custOrderRes.ok()).toBe(true);
+        const custBody = (await custOrderRes.json()) as { pickupCode: string };
+        confirmedOtp = custBody.pickupCode;
       }
     }
     await request.post(`${API_BASE}/orders/merchant/verify-pickup`, {

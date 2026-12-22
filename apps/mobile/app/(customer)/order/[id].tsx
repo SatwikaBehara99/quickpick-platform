@@ -185,12 +185,15 @@ export default function MobileOrderDetailScreen() {
                           <MobileButton
                             testID="mobile-upi-approve-btn"
                             label="Simulate Success"
+                            loading={busyAction}
+                            disabled={busyAction}
                             onPress={() => void handleUpiSim('APPROVE')}
                             style={{ flex: 1 }}
                           />
                           <MobileButton
                             label="Simulate Fail"
                             variant="outline"
+                            disabled={busyAction}
                             onPress={() => void handleUpiSim('FAIL')}
                             style={{ flex: 1 }}
                           />

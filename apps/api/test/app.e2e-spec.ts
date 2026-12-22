@@ -325,14 +325,20 @@ describe('Quick Pick API Integration (e2e)', () => {
       .expect(200);
     expect(summaryRes.body.totalOrders).toBeGreaterThanOrEqual(1);
 
-    // 10. Merchant accepts order -> OTP generated & visible -> cannot verify pickup before READY_FOR_PICKUP
+    // 10. Merchant accepts order -> merchant still sees masked OTP -> cannot verify pickup before READY_FOR_PICKUP
     const confirmOrderRes = await request(app.getHttpServer())
       .patch(`/api/orders/${createdOrderId}/status`)
       .set('Authorization', `Bearer ${merchantToken}`)
       .send({ status: OrderStatus.CONFIRMED })
       .expect(200);
-    expect(confirmOrderRes.body.pickupCode).toMatch(/^\d{6}$/);
-    pickupCode = confirmOrderRes.body.pickupCode as string;
+    expect(confirmOrderRes.body.pickupCode).toBe('••••••');
+
+    const custConfirmedRes = await request(app.getHttpServer())
+      .get(`/api/orders/${createdOrderId}`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(200);
+    expect(custConfirmedRes.body.pickupCode).toMatch(/^\d{6}$/);
+    pickupCode = custConfirmedRes.body.pickupCode as string;
 
     await request(app.getHttpServer())
       .post('/api/orders/merchant/verify-pickup')

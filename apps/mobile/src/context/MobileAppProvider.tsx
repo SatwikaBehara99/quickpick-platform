@@ -478,6 +478,11 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
   const signIn = useCallback(
     async (identifier: string, password: string): Promise<UserSummary> => {
       const res = await loginUser(identifier.trim(), password);
+      if (res.user.role !== UserRole.CUSTOMER) {
+        throw new Error(
+          'This account belongs to another portal. Please sign in with a customer account.',
+        );
+      }
       setAuthToken(res.accessToken);
       setAuthUser(res.user);
       await setSecureItem(TOKEN_KEY, res.accessToken);
@@ -500,6 +505,9 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
         password,
         phone?.trim() || undefined,
       );
+      if (res.user.role !== UserRole.CUSTOMER) {
+        throw new Error('Customer account role is required.');
+      }
       setAuthToken(res.accessToken);
       setAuthUser(res.user);
       await setSecureItem(TOKEN_KEY, res.accessToken);
@@ -522,6 +530,11 @@ export function MobileAppProvider({ children }: { children: React.ReactNode }) {
         otp.trim(),
         fullName?.trim() || undefined,
       );
+      if (res.user.role !== UserRole.CUSTOMER) {
+        throw new Error(
+          'This account belongs to another portal. Please sign in with a customer account.',
+        );
+      }
       setAuthToken(res.accessToken);
       setAuthUser(res.user);
       await setSecureItem(TOKEN_KEY, res.accessToken);

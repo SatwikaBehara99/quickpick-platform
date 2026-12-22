@@ -26,7 +26,8 @@ export default function MerchantLoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { mode, colors, toggleTheme } = useMerchantTheme();
-  const { authUser, authLoading, signIn } = useMerchantApp();
+  const { authUser, authLoading, sessionRestoreError, retryRestoreSession, signIn, signOut } =
+    useMerchantApp();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -121,6 +122,36 @@ export default function MerchantLoginScreen() {
           <Text style={[styles.subtitle, { color: colors.fgSecondary }]}>
             Accept pre-orders, verify customer pickup codes, and manage inventory in real time.
           </Text>
+
+          {sessionRestoreError && (
+            <MerchantCard
+              style={{
+                backgroundColor: colors.warningBg,
+                borderColor: `${colors.warningFg}45`,
+                gap: 8,
+              }}
+            >
+              <Text style={{ color: colors.warningFg, fontWeight: '700', fontSize: 13 }}>
+                Saved session offline — could not verify credentials yet
+              </Text>
+              <Text style={{ color: colors.fgSecondary, fontSize: 12 }}>
+                {sessionRestoreError}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <MerchantButton
+                  label="Retry Session"
+                  onPress={() => void retryRestoreSession()}
+                  style={{ flex: 1 }}
+                />
+                <MerchantButton
+                  label="Sign Out"
+                  variant="outline"
+                  onPress={() => void signOut()}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            </MerchantCard>
+          )}
 
           {error && <MerchantErrorBanner testID="merchant-login-error" message={error} />}
 
