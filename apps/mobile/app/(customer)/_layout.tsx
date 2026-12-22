@@ -40,7 +40,7 @@ export default function CustomerTabsLayout() {
           title: 'Home',
           tabBarButtonTestID: 'tab-home',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'home' : 'home-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -50,7 +50,7 @@ export default function CustomerTabsLayout() {
           title: 'Search',
           tabBarButtonTestID: 'tab-search',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'sparkles' : 'sparkles-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'sparkles' : 'sparkles-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -60,7 +60,7 @@ export default function CustomerTabsLayout() {
           title: cartCount > 0 ? `Cart (${cartCount})` : 'Cart',
           tabBarButtonTestID: 'tab-cart',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'cart' : 'cart-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'cart' : 'cart-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -70,7 +70,7 @@ export default function CustomerTabsLayout() {
           title: 'Orders',
           tabBarButtonTestID: 'tab-orders',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -80,7 +80,7 @@ export default function CustomerTabsLayout() {
           title: 'Profile',
           tabBarButtonTestID: 'tab-profile',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'person' : 'person-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'person' : 'person-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />

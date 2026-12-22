@@ -57,7 +57,7 @@ export default function MerchantTabsLayout() {
           title: 'Overview',
           tabBarButtonTestID: 'merchant-tab-overview',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'speedometer' : 'speedometer-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'speedometer' : 'speedometer-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -67,7 +67,7 @@ export default function MerchantTabsLayout() {
           title: pendingCount > 0 ? `Orders (${pendingCount})` : 'Orders',
           tabBarButtonTestID: 'merchant-tab-orders',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -77,7 +77,7 @@ export default function MerchantTabsLayout() {
           title: 'Verify',
           tabBarButtonTestID: 'merchant-tab-verify',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'qr-code' : 'qr-code-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'qr-code' : 'qr-code-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -87,7 +87,7 @@ export default function MerchantTabsLayout() {
           title: 'Products',
           tabBarButtonTestID: 'merchant-tab-products',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'cube' : 'cube-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'cube' : 'cube-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -97,7 +97,7 @@ export default function MerchantTabsLayout() {
           title: 'Shop',
           tabBarButtonTestID: 'merchant-tab-shop',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'storefront' : 'storefront-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'storefront' : 'storefront-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />

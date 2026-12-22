@@ -25,7 +25,7 @@ const mockFileSystem = {
 let mockPlatformOs: 'ios' | 'android' | 'web' = 'ios';
 
 jest.mock('expo-secure-store', () => mockSecureStore);
-jest.mock('expo-file-system', () => mockFileSystem);
+jest.mock('expo-file-system/legacy', () => mockFileSystem);
 jest.mock('expo-constants', () => ({
   __esModule: true,
   default: { expoConfig: { hostUri: '192.168.1.42:8081' } },
