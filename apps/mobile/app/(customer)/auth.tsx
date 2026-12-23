@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/components/AppHeader';
 import {
   MobileBadge,
@@ -28,6 +29,7 @@ const isDemoOtpUiEnabled =
 
 export default function MobileAuthScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { redirectTo } = useLocalSearchParams<{ redirectTo?: string }>();
   const { colors } = useMobileTheme();
   const { signIn, registerAccount, requestOtpCode, verifyOtpSignIn } = useMobileApp();
@@ -128,7 +130,13 @@ export default function MobileAuthScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(40, insets.bottom + 24) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         <MobileCard style={styles.card}>
           <MobileBadge
             label={mode === 'otp' ? 'DEMO OTP MODE (No SMS/Email)' : 'Secure JWT Session'}

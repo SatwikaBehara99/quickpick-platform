@@ -27,6 +27,8 @@ export function MerchantHeader({
         styles.wrapper,
         {
           paddingTop: Math.max(insets.top, 10),
+          paddingLeft: Math.max(insets.left, 14),
+          paddingRight: Math.max(insets.right, 14),
           backgroundColor: colors.headerBg,
           borderBottomColor: colors.headerBorder,
         },

@@ -23,7 +23,7 @@ jest.mock('react-native', () => ({
 }));
 
 import { resolveApiBaseUrl } from '../config/env';
-import { validateProductEditorInput } from '../lib/format';
+import { validateMerchantSignupInput, validateProductEditorInput } from '../lib/format';
 import {
   getPreferenceItem,
   getSecureItem,
@@ -38,6 +38,7 @@ import {
   fetchCities,
   fetchMerchantShops,
   loginMerchant,
+  registerMerchant,
   toggleMerchantShopOpen,
   updateMerchantOrderStatus,
   updateMerchantShopProfile,
@@ -372,5 +373,96 @@ describe('Merchant API client & role/lifecycle protections', () => {
       isAvailable: true,
     });
     expect(invalid.valid).toBe(false);
+  });
+
+  it('validates merchant signup owner & shop details and submits POST /auth/register/merchant safely', async () => {
+    const mismatch = validateMerchantSignupInput({
+      fullName: 'Lakshmi Narayana',
+      phone: '9440112201',
+      email: 'owner@shop.in',
+      password: 'Password123',
+      confirmPassword: 'Different123',
+      shopName: 'Sri Kanaka Tiffins',
+      shopCategory: 'Food & Tiffins',
+      cityId: 'vizianagaram',
+      shopAddress: '12-4-18 MG Road, Vizianagaram',
+    });
+    expect(mismatch.valid).toBe(false);
+
+    const badPhone = validateMerchantSignupInput({
+      fullName: 'Lakshmi Narayana',
+      phone: '12345',
+      email: 'owner@shop.in',
+      password: 'Password123',
+      confirmPassword: 'Password123',
+      shopName: 'Sri Kanaka Tiffins',
+      shopCategory: 'Food & Tiffins',
+      cityId: 'vizianagaram',
+      shopAddress: '12-4-18 MG Road, Vizianagaram',
+    });
+    expect(badPhone.valid).toBe(false);
+
+    const ok = validateMerchantSignupInput({
+      fullName: '  Lakshmi Narayana ',
+      phone: '9440112201',
+      email: 'Owner@Shop.IN ',
+      password: 'Password123',
+      confirmPassword: 'Password123',
+      shopName: ' Sri Kanaka Tiffins ',
+      shopCategory: 'Food & Tiffins',
+      cityId: 'vizianagaram',
+      shopAddress: ' 12-4-18 MG Road, Vizianagaram ',
+      neighborhood: ' Clock Tower ',
+    });
+    expect(ok.valid).toBe(true);
+    if (!ok.valid) return;
+    expect(ok.payload.phone).toBe('+919440112201');
+    expect(ok.payload.email).toBe('owner@shop.in');
+
+    const mockFetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          accessToken: 'pending-merchant-jwt',
+          user: {
+            id: 'merch-new',
+            email: 'owner@shop.in',
+            fullName: 'Lakshmi Narayana',
+            role: UserRole.MERCHANT,
+            createdAt: '',
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({ message: 'An account with this email already exists.' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          accessToken: 'bad-role-jwt',
+          user: {
+            id: 'cust-new',
+            email: 'c@shop.in',
+            fullName: 'Bad Role',
+            role: UserRole.CUSTOMER,
+            createdAt: '',
+          },
+        }),
+      });
+    global.fetch = mockFetch as unknown as typeof fetch;
+
+    const auth = await registerMerchant(ok.payload);
+    expect(auth.user.role).toBe(UserRole.MERCHANT);
+    const [regUrl, regInit] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(regUrl).toMatch(/\/auth\/register\/merchant$/);
+    expect(regInit.method).toBe('POST');
+
+    await expect(registerMerchant(ok.payload)).rejects.toEqual(
+      new MerchantApiError('An account with this email already exists.', 409),
+    );
+    await expect(registerMerchant(ok.payload)).rejects.toMatchObject({ statusCode: 403 });
   });
 });

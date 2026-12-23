@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -186,6 +187,7 @@ export class ShopsService {
   }
 
   async createShop(ownerId: string, dto: CreateShopDto): Promise<ShopSummary> {
+    await this.assertMerchantHasApprovedShop(ownerId);
     if (!isValidCoordinate(dto.latitude, dto.longitude)) {
       throw new BadRequestException('Invalid latitude or longitude.');
     }
@@ -203,6 +205,19 @@ export class ShopsService {
     });
     if (!city) {
       throw new BadRequestException('Selected city does not exist.');
+    }
+
+    const existingShop = await this.prisma.shop.findFirst({
+      where: {
+        cityId: city.id,
+        name: { equals: dto.name.trim(), mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (existingShop) {
+      throw new ConflictException(
+        `A shop named "${dto.name.trim()}" already exists in ${city.name}.`,
+      );
     }
 
     const created = await this.prisma.shop.create({
@@ -240,6 +255,7 @@ export class ShopsService {
     ownerId: string,
     dto: UpdateShopProfileDto,
   ): Promise<ShopSummary> {
+    await this.assertMerchantHasApprovedShop(ownerId);
     const existing = await this.prisma.shop.findUnique({
       where: { id: shopId },
     });
@@ -248,6 +264,14 @@ export class ShopsService {
     }
     if (existing.ownerId !== ownerId) {
       throw new ForbiddenException('You do not own this shop.');
+    }
+    if (
+      existing.status === ShopStatus.REJECTED ||
+      existing.status === ShopStatus.SUSPENDED
+    ) {
+      throw new ForbiddenException(
+        'Rejected or suspended shops cannot be modified by the merchant.',
+      );
     }
 
     const nextPrepMin = dto.prepMinutesMin ?? existing.prepMinutesMin;
@@ -325,6 +349,20 @@ export class ShopsService {
     });
 
     return this.toShopSummary(updated, 0);
+  }
+
+  private async assertMerchantHasApprovedShop(ownerId: string): Promise<void> {
+    const approvedCount = await this.prisma.shop.count({
+      where: {
+        ownerId,
+        status: ShopStatus.APPROVED,
+      },
+    });
+    if (approvedCount === 0) {
+      throw new ForbiddenException(
+        'Your merchant shop application must be approved by an administrator before accessing store management tools.',
+      );
+    }
   }
 
   private toShopSummary(

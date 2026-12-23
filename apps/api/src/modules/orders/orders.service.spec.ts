@@ -21,7 +21,7 @@ describe('OrdersService', () => {
   };
   let mockPrisma: {
     $transaction: jest.Mock;
-    shop: { findUnique: jest.Mock };
+    shop: { findUnique: jest.Mock; count: jest.Mock };
     order: { findMany: jest.Mock; groupBy: jest.Mock; aggregate: jest.Mock };
   };
   let ordersService: OrdersService;
@@ -44,7 +44,7 @@ describe('OrdersService', () => {
     };
     mockPrisma = {
       $transaction: jest.fn(async (cb: (tx: typeof txMock) => unknown) => cb(txMock)),
-      shop: { findUnique: jest.fn() },
+      shop: { findUnique: jest.fn(), count: jest.fn().mockResolvedValue(1) },
       order: {
         findMany: jest.fn(),
         groupBy: jest.fn(),
@@ -619,5 +619,19 @@ describe('OrdersService', () => {
     await expect(
       ordersService.verifyPickupByCode('merch-lockout', { pickupCode: '000000' }),
     ).rejects.toThrow(/Too many invalid pickup verification attempts/i);
+  });
+
+  it('blocks pending or unapproved merchants from orders summary, listing, and pickup verification', async () => {
+    mockPrisma.shop.count.mockResolvedValue(0);
+
+    await expect(ordersService.listMerchantOrders('pending-merch')).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(ordersService.getMerchantSummary('pending-merch')).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      ordersService.verifyPickupByCode('pending-merch', { pickupCode: '123456' }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

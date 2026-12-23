@@ -13,6 +13,8 @@ describe('AuthService', () => {
   };
   const mockPrisma = {
     $transaction: jest.fn(async (cb: (tx: typeof otpTxMock) => unknown) => cb(otpTxMock)),
+    city: { findUnique: jest.fn() },
+    shop: { findFirst: jest.fn() },
     user: {
       findUnique: jest.fn(),
       create: jest.fn(),
@@ -132,5 +134,30 @@ describe('AuthService', () => {
         otp: reqRes.demoOtp as string,
       }),
     ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('prevents duplicate shop registration in the same city', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+    mockPrisma.city.findUnique.mockResolvedValue({
+      id: 'vizianagaram',
+      name: 'Vizianagaram',
+      latitude: 18.1,
+      longitude: 83.39,
+      neighborhoods: ['Clock Tower'],
+    });
+    mockPrisma.shop.findFirst.mockResolvedValue({ id: 'existing-shop-1' });
+
+    await expect(
+      authService.registerMerchant({
+        email: 'newowner@example.com',
+        phone: '+919848099999',
+        password: 'Password123',
+        fullName: 'New Merchant',
+        shopName: 'Balaji Kirana',
+        shopCategory: 'Grocery',
+        shopAddress: '10 MG Road, Vizianagaram',
+        cityId: 'vizianagaram',
+      }),
+    ).rejects.toThrow(ConflictException);
   });
 });

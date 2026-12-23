@@ -29,6 +29,8 @@ import {
   fetchMerchantSummary,
   loginMerchant,
   MerchantApiError,
+  registerMerchant,
+  RegisterMerchantPayload,
   toggleMerchantShopOpen,
   updateMerchantOrderStatus,
   updateMerchantProduct,
@@ -37,6 +39,7 @@ import {
   updateMyProfile,
   verifyMerchantPickupCode,
 } from '../lib/api';
+import { ShopStatus } from '@quickpick/shared-types';
 import { ValidatedProductPayload } from '../lib/format';
 import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
 
@@ -49,6 +52,7 @@ interface MerchantAppContextValue {
   authLoading: boolean;
   sessionRestoreError: string | null;
   shops: ShopSummary[];
+  hasApprovedShop: boolean;
   cities: CitySummary[];
   activeShop: ShopSummary | null;
   selectedShopId: string;
@@ -59,7 +63,9 @@ interface MerchantAppContextValue {
   refreshing: boolean;
   dataError: string | null;
   retryRestoreSession: () => Promise<void>;
+  reloadCities: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<UserSummary>;
+  registerAccount: (payload: RegisterMerchantPayload) => Promise<UserSummary>;
   signOut: () => Promise<void>;
   refreshDashboard: (silent?: boolean) => Promise<void>;
   changeOrderStatus: (
@@ -199,6 +205,10 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
     () => shops.find((s) => s.id === selectedShopId) ?? shops[0] ?? null,
     [selectedShopId, shops],
   );
+  const hasApprovedShop = useMemo(
+    () => shops.some((s) => s.status === ShopStatus.APPROVED),
+    [shops],
+  );
 
   const refreshDashboard = useCallback(
     async (silent = false) => {
@@ -212,12 +222,19 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       try {
         const shopList = await fetchMerchantShops(authToken);
         setShops(shopList);
+        const approvedAvailable = shopList.some((s) => s.status === ShopStatus.APPROVED);
         const targetShopId =
           (selectedShopId && shopList.some((s) => s.id === selectedShopId)
             ? selectedShopId
             : shopList[0]?.id) ?? '';
         if (targetShopId && targetShopId !== selectedShopId) {
           setSelectedShopId(targetShopId);
+        }
+
+        if (!approvedAvailable) {
+          setSummary(null);
+          setOrders([]);
+          return;
         }
 
         const [summaryData, orderList] = await Promise.all([
@@ -251,13 +268,20 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
   const [cities, setCities] = useState<CitySummary[]>([]);
   const pollingInFlightRef = useRef(false);
 
-  useEffect(() => {
-    void fetchCities()
-      .then((list) => setCities(list))
-      .catch(() => {
-        // Non-blocking fallback when offline during startup
-      });
+  const reloadCities = useCallback(async () => {
+    try {
+      const list = await fetchCities();
+      if (mountedRef.current) {
+        setCities(list);
+      }
+    } catch {
+      // Non-blocking fallback when offline during startup
+    }
   }, []);
+
+  useEffect(() => {
+    void reloadCities();
+  }, [reloadCities]);
 
   useEffect(() => {
     if (!authToken || authUser?.role !== UserRole.MERCHANT) {
@@ -307,6 +331,20 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
     setAuthUser(auth.user);
     return auth.user;
   }, []);
+
+  const registerAccount = useCallback(
+    async (payload: RegisterMerchantPayload): Promise<UserSummary> => {
+      const auth = await registerMerchant(payload);
+      await removeSecureItem(MERCHANT_SHOP_KEY);
+      await setSecureItem(MERCHANT_TOKEN_KEY, auth.accessToken);
+      setSessionRestoreError(null);
+      setSelectedShopIdState('');
+      setAuthToken(auth.accessToken);
+      setAuthUser(auth.user);
+      return auth.user;
+    },
+    [],
+  );
 
   const signOut = useCallback(async () => {
     await Promise.all([
@@ -445,6 +483,7 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       authLoading,
       sessionRestoreError,
       shops,
+      hasApprovedShop,
       cities,
       activeShop,
       selectedShopId,
@@ -455,7 +494,9 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       refreshing,
       dataError,
       retryRestoreSession: restoreSession,
+      reloadCities,
       signIn,
+      registerAccount,
       signOut,
       refreshDashboard,
       changeOrderStatus,
@@ -477,9 +518,12 @@ export function MerchantAppProvider({ children }: { children: React.ReactNode })
       createShop,
       dataError,
       dataLoading,
+      hasApprovedShop,
       orders,
       refreshDashboard,
       refreshing,
+      registerAccount,
+      reloadCities,
       restoreSession,
       sessionRestoreError,
       updateProfile,

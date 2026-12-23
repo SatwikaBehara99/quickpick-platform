@@ -331,12 +331,21 @@ export class CatalogService {
     ownerId: string,
     dto: CreateProductDto,
   ): Promise<ProductSummary> {
+    await this.assertMerchantHasApprovedShop(ownerId);
     const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
     if (!shop) {
       throw new NotFoundException('Shop not found.');
     }
     if (shop.ownerId !== ownerId) {
       throw new ForbiddenException('You do not own this shop.');
+    }
+    if (
+      shop.status === ShopStatus.REJECTED ||
+      shop.status === ShopStatus.SUSPENDED
+    ) {
+      throw new ForbiddenException(
+        'Cannot add products to a rejected or suspended shop.',
+      );
     }
 
     const created = await this.prisma.product.create({
@@ -363,15 +372,24 @@ export class CatalogService {
     ownerId: string,
     dto: UpdateProductDto,
   ): Promise<ProductSummary> {
+    await this.assertMerchantHasApprovedShop(ownerId);
     const existing = await this.prisma.product.findUnique({
       where: { id: productId },
-      include: { shop: { select: { ownerId: true } } },
+      include: { shop: { select: { ownerId: true, status: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Product not found.');
     }
     if (existing.shop.ownerId !== ownerId) {
       throw new ForbiddenException('You do not own this product.');
+    }
+    if (
+      existing.shop.status === ShopStatus.REJECTED ||
+      existing.shop.status === ShopStatus.SUSPENDED
+    ) {
+      throw new ForbiddenException(
+        'Cannot modify products for a rejected or suspended shop.',
+      );
     }
     if (
       (existing as { moderationStatus?: ProductModerationStatus }).moderationStatus ===
@@ -399,6 +417,20 @@ export class CatalogService {
     });
 
     return this.toProductSummary(updated);
+  }
+
+  private async assertMerchantHasApprovedShop(ownerId: string): Promise<void> {
+    const approvedCount = await this.prisma.shop.count({
+      where: {
+        ownerId,
+        status: ShopStatus.APPROVED,
+      },
+    });
+    if (approvedCount === 0) {
+      throw new ForbiddenException(
+        'Your merchant shop application must be approved by an administrator before managing products.',
+      );
+    }
   }
 
   private toProductSummary(product: {

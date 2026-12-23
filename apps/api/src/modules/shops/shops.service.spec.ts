@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { ShopStatus } from '@quickpick/shared-types';
 import { calculateHaversineDistanceKm } from '../../common/utils/geo.util';
 import { ShopsService } from './shops.service';
@@ -6,13 +6,22 @@ import { ShopsService } from './shops.service';
 describe('ShopsService', () => {
   const mockPrisma = {
     city: { findUnique: jest.fn() },
-    shop: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    shop: {
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      count: jest.fn(),
+      update: jest.fn(),
+      create: jest.fn(),
+    },
   };
 
   let shopsService: ShopsService;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPrisma.shop.count.mockResolvedValue(1);
+    mockPrisma.shop.findFirst.mockResolvedValue(null);
     shopsService = new ShopsService(mockPrisma as never);
   });
 
@@ -145,5 +154,25 @@ describe('ShopsService', () => {
       name: 'Updated Name',
     });
     expect(updated.name).toBe('Updated Name');
+  });
+
+  it('blocks pending merchants from creating or updating shops', async () => {
+    mockPrisma.shop.count.mockResolvedValue(0);
+
+    await expect(
+      shopsService.createShop('pending-merch', {
+        cityId: 'bengaluru',
+        name: 'Extra Store',
+        neighborhood: 'Indiranagar',
+        category: 'Bakery',
+        address: '100 Feet Rd',
+        latitude: 12.97,
+        longitude: 77.64,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      shopsService.updateShopProfile('shop-1', 'pending-merch', { name: 'Edit' }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

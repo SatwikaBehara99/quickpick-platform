@@ -345,8 +345,9 @@ export class OrdersService {
     status?: OrderStatus,
     shopId?: string,
   ): Promise<OrderSummary[]> {
+    await this.assertMerchantHasApprovedShop(merchantId);
     if (shopId) {
-      await this.assertMerchantOwnsShop(merchantId, shopId);
+      await this.assertMerchantOwnsShop(merchantId, shopId, true);
     }
 
     const where: Record<string, unknown> = {
@@ -396,8 +397,9 @@ export class OrdersService {
     merchantId: string,
     shopId?: string,
   ): Promise<MerchantDashboardSummary> {
+    await this.assertMerchantHasApprovedShop(merchantId);
     if (shopId) {
-      await this.assertMerchantOwnsShop(merchantId, shopId);
+      await this.assertMerchantOwnsShop(merchantId, shopId, true);
     }
 
     const where: Record<string, unknown> = {
@@ -481,8 +483,9 @@ export class OrdersService {
     merchantId: string,
     dto: VerifyPickupDto,
   ): Promise<OrderSummary> {
+    await this.assertMerchantHasApprovedShop(merchantId);
     if (dto.shopId) {
-      await this.assertMerchantOwnsShop(merchantId, dto.shopId);
+      await this.assertMerchantOwnsShop(merchantId, dto.shopId, true);
     }
 
     const attemptKey = `verify:${merchantId}:${dto.shopId ?? '*'}`;
@@ -1057,19 +1060,39 @@ export class OrdersService {
     }
   }
 
+  private async assertMerchantHasApprovedShop(merchantId: string): Promise<void> {
+    const approvedCount = await this.prisma.shop.count({
+      where: {
+        ownerId: merchantId,
+        status: ShopStatus.APPROVED,
+      },
+    });
+    if (approvedCount === 0) {
+      throw new ForbiddenException(
+        'Your merchant shop application is pending administrator approval (or paused). Operational features unlock once approved.',
+      );
+    }
+  }
+
   private async assertMerchantOwnsShop(
     merchantId: string,
     shopId: string,
+    requireApproved = false,
   ): Promise<void> {
     const shop = await this.prisma.shop.findUnique({
       where: { id: shopId },
-      select: { ownerId: true },
+      select: { ownerId: true, status: true },
     });
     if (!shop) {
       throw new NotFoundException('Shop not found.');
     }
     if (shop.ownerId !== merchantId) {
       throw new ForbiddenException('You do not own this shop.');
+    }
+    if (requireApproved && shop.status !== ShopStatus.APPROVED) {
+      throw new ForbiddenException(
+        'Shop must be approved by an administrator before performing order operations.',
+      );
     }
   }
 

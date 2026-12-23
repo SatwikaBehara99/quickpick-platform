@@ -24,6 +24,8 @@ export function AppHeader({
         styles.wrapper,
         {
           paddingTop: Math.max(insets.top, 10),
+          paddingLeft: Math.max(insets.left, 16),
+          paddingRight: Math.max(insets.right, 16),
           backgroundColor: colors.headerBg,
           borderBottomColor: colors.headerBorder,
         },

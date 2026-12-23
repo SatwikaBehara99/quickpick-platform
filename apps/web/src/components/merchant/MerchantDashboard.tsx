@@ -125,6 +125,14 @@ export function MerchantDashboard() {
           setSelectedShopId(resolvedShopId);
         }
 
+        const hasApprovedShop = merchantShops.some((s) => s.status === ShopStatus.APPROVED);
+        if (!hasApprovedShop) {
+          setSummary(null);
+          setOrders([]);
+          setError(null);
+          return;
+        }
+
         const [summaryData, ordersData] = await Promise.all([
           fetchMerchantSummary(authToken, resolvedShopId || undefined),
           fetchMerchantOrders(authToken, {
@@ -499,17 +507,19 @@ export function MerchantDashboard() {
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="merchant-add-shop-btn"
-                onClick={() => {
-                  setShopDialogMode('create');
-                  setShopDialogOpen(true);
-                }}
-              >
-                + New Shop
-              </Button>
+              {shops.some((s) => s.status === ShopStatus.APPROVED) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="merchant-add-shop-btn"
+                  onClick={() => {
+                    setShopDialogMode('create');
+                    setShopDialogOpen(true);
+                  }}
+                >
+                  + New Shop
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -532,7 +542,41 @@ export function MerchantDashboard() {
               )}
             </div>
           </div>
+        </div>
 
+          {activeShop && !shops.some((s) => s.status === ShopStatus.APPROVED) ? (
+            <Card
+              data-testid="merchant-approval-banner"
+              className="mx-auto max-w-2xl space-y-4 p-6 sm:p-8"
+            >
+              <Badge variant={activeShop.status === ShopStatus.PENDING_APPROVAL ? 'warning' : 'danger'}>
+                {activeShop.status === ShopStatus.PENDING_APPROVAL
+                  ? 'Pending Admin Approval'
+                  : `Shop ${activeShop.status}`}
+              </Badge>
+              <h2 className="text-xl font-extrabold text-fg">
+                {activeShop.status === ShopStatus.PENDING_APPROVAL
+                  ? 'Your merchant application is under review'
+                  : `Storefront operations are ${activeShop.status.toLowerCase()}`}
+              </h2>
+              <p className="text-sm text-fg-secondary">
+                {activeShop.status === ShopStatus.PENDING_APPROVAL
+                  ? `Shop "${activeShop.name}" (${activeShop.category}) has been submitted in Pending Approval status. Store opening, incoming pre-orders, pickup OTP verification, and catalog management unlock automatically once an administrator approves your shop.`
+                  : `Shop "${activeShop.name}" is currently marked ${activeShop.status.toLowerCase()}. Contact a Quick Pick administrator before resuming storefront operations.`}
+              </p>
+              <div className="flex flex-wrap gap-3 pt-1">
+                <Button
+                  size="sm"
+                  onClick={() => void loadDashboardData(true)}
+                  disabled={refreshing}
+                  data-testid="merchant-refresh-approval-btn"
+                >
+                  {refreshing ? 'Checking Status...' : 'Check Approval Status'}
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <>
           {activeShop && activeShop.status !== ShopStatus.APPROVED && (
             <div
               data-testid="merchant-approval-banner"
@@ -593,7 +637,6 @@ export function MerchantDashboard() {
               {shopFeedback}
             </div>
           )}
-        </div>
 
         {/* OVERVIEW TAB */}
         {activeTab === 'overview' && summary && (
@@ -1122,6 +1165,8 @@ export function MerchantDashboard() {
             </div>
           </Card>
         )}
+            </>
+          )}
       </div>
 
       <ProductEditorDialog

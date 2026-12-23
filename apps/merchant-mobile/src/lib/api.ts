@@ -95,6 +95,49 @@ export async function loginMerchant(email: string, password: string): Promise<Au
   return auth;
 }
 
+export interface RegisterMerchantPayload {
+  fullName: string;
+  phone: string;
+  email: string;
+  password: string;
+  shopName: string;
+  shopCategory: string;
+  cityId: string;
+  shopAddress: string;
+  neighborhood?: string;
+}
+
+/**
+ * Registers a new Merchant owner and initial PENDING_APPROVAL storefront via backend API.
+ */
+export async function registerMerchant(
+  payload: RegisterMerchantPayload,
+): Promise<AuthResponse> {
+  const auth = await request<AuthResponse>('/auth/register/merchant', {
+    method: 'POST',
+    body: JSON.stringify({
+      fullName: payload.fullName.trim(),
+      phone: payload.phone.trim(),
+      email: payload.email.trim().toLowerCase(),
+      password: payload.password,
+      shopName: payload.shopName.trim(),
+      shopCategory: payload.shopCategory.trim(),
+      cityId: payload.cityId.trim(),
+      shopAddress: payload.shopAddress.trim(),
+      ...(payload.neighborhood?.trim() ? { neighborhood: payload.neighborhood.trim() } : {}),
+    }),
+  });
+
+  if (auth.user.role !== UserRole.MERCHANT) {
+    throw new MerchantApiError(
+      'Registration failed: unexpected account role returned by server.',
+      403,
+    );
+  }
+
+  return auth;
+}
+
 export function fetchMe(token: string): Promise<UserSummary> {
   return request<UserSummary>('/auth/me', { token });
 }

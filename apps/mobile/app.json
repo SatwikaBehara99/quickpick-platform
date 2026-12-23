@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "com.quickpick.customer",
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"

@@ -74,6 +74,20 @@ export class AuthService {
       throw new BadRequestException('Selected city does not exist.');
     }
 
+    const trimmedShopName = dto.shopName.trim();
+    const existingShop = await this.prisma.shop.findFirst({
+      where: {
+        cityId: city.id,
+        name: { equals: trimmedShopName, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (existingShop) {
+      throw new ConflictException(
+        `A shop named "${trimmedShopName}" is already registered in ${city.name}.`,
+      );
+    }
+
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const createdUser = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -89,7 +103,7 @@ export class AuthService {
         data: {
           ownerId: user.id,
           cityId: city.id,
-          name: dto.shopName.trim(),
+          name: trimmedShopName,
           neighborhood:
             dto.neighborhood?.trim() || city.neighborhoods[0] || city.name,
           category: dto.shopCategory.trim(),

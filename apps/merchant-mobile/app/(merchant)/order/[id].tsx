@@ -9,7 +9,8 @@ import {
 import { canTransitionOrderStatus } from '@quickpick/validation';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MerchantHeader } from '../../../src/components/MerchantHeader';
 import {
   MerchantBadge,
@@ -26,6 +27,7 @@ import { useMerchantTheme } from '../../../src/theme/ThemeProvider';
 export default function MerchantOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors } = useMerchantTheme();
   const { authToken, orders, changeOrderStatus } = useMerchantApp();
 
@@ -92,7 +94,17 @@ export default function MerchantOrderDetailScreen() {
         refreshing={loading}
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(40, insets.bottom + 24) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         {loading && !order ? (
           <MerchantLoadingState label="Loading order details..." />
         ) : error && !order ? (
@@ -331,6 +343,7 @@ export default function MerchantOrderDetailScreen() {
           </>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
