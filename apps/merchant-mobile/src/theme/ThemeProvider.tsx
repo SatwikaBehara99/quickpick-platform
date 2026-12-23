@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { getSecureItem, setSecureItem } from '../lib/storage';
+import { getPreferenceItem, setPreferenceItem } from '../lib/storage';
 
 export type MerchantThemeMode = 'light' | 'dark';
 
@@ -96,7 +96,7 @@ export function MerchantThemeProvider({ children }: { children: React.ReactNode 
   const [mode, setMode] = useState<MerchantThemeMode>('light');
 
   useEffect(() => {
-    void getSecureItem(THEME_KEY).then((stored) => {
+    void getPreferenceItem(THEME_KEY).then((stored) => {
       if (stored === 'dark' || stored === 'light') {
         setMode(stored);
       }
@@ -105,13 +105,13 @@ export function MerchantThemeProvider({ children }: { children: React.ReactNode 
 
   const setTheme = useCallback((next: MerchantThemeMode) => {
     setMode(next);
-    void setSecureItem(THEME_KEY, next);
+    void setPreferenceItem(THEME_KEY, next);
   }, []);
 
   const toggleTheme = useCallback(() => {
     setMode((prev) => {
       const next: MerchantThemeMode = prev === 'light' ? 'dark' : 'light';
-      void setSecureItem(THEME_KEY, next);
+      void setPreferenceItem(THEME_KEY, next);
       return next;
     });
   }, []);

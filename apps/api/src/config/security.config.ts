@@ -10,15 +10,15 @@ const INSECURE_JWT_PLACEHOLDERS = new Set([
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1']);
 
-/** Returns true only when running explicitly in local development or automated test mode. */
+/** Returns true only when NODE_ENV is explicitly set to "development" or "test". */
 export function isDevOrTestEnv(nodeEnv?: string | null): boolean {
-  const normalized = (nodeEnv || 'development').trim().toLowerCase();
+  const normalized = (nodeEnv ?? '').trim().toLowerCase();
   return normalized === 'development' || normalized === 'test';
 }
 
 /** Resolves and validates JWT_SECRET; rejects missing or weak secrets outside dev/test. */
 export function resolveJwtSecret(configService: ConfigService): string {
-  const nodeEnv = configService.get<string>('NODE_ENV', 'development');
+  const nodeEnv = configService.get<string>('NODE_ENV');
   const rawSecret = configService.get<string>('JWT_SECRET');
   const secret = (rawSecret ?? '').trim();
 
@@ -37,7 +37,7 @@ export function resolveJwtSecret(configService: ConfigService): string {
 
 /** Resolves allowed CORS origins; requires explicit HTTPS non-localhost origins outside dev/test. */
 export function resolveCorsOrigins(configService: ConfigService): string[] {
-  const nodeEnv = configService.get<string>('NODE_ENV', 'development');
+  const nodeEnv = configService.get<string>('NODE_ENV');
   const raw = (configService.get<string>('CORS_ORIGINS') ?? '').trim();
 
   if (isDevOrTestEnv(nodeEnv) && !raw) {
@@ -92,7 +92,7 @@ export function resolveCorsOrigins(configService: ConfigService): string[] {
  * Rejects blanket `true` so client IPs cannot be spoofed behind arbitrary hops.
  */
 export function resolveTrustProxyHops(configService: ConfigService): number {
-  const nodeEnv = configService.get<string>('NODE_ENV', 'development');
+  const nodeEnv = configService.get<string>('NODE_ENV');
   const raw = (configService.get<string>('TRUST_PROXY') ?? '').trim().toLowerCase();
 
   if (!raw) {
@@ -121,7 +121,7 @@ export function resolveTrustProxyHops(configService: ConfigService): number {
 
 /** Swagger is enabled in dev/test (unless false) and disabled by default in production unless opted in. */
 export function isSwaggerEnabled(configService: ConfigService): boolean {
-  const nodeEnv = configService.get<string>('NODE_ENV', 'development');
+  const nodeEnv = configService.get<string>('NODE_ENV');
   const raw = (configService.get<string>('ENABLE_SWAGGER') ?? '').trim().toLowerCase();
 
   if (isDevOrTestEnv(nodeEnv)) {

@@ -51,6 +51,7 @@ async function createCustomerOrderViaApi(page: Page): Promise<{
   id: string;
   orderNumber: string;
   pickupCode: string;
+  customerToken: string;
 }> {
   const loginRes = await page.request.post(`${API_BASE}/auth/login`, {
     data: {
@@ -72,11 +73,12 @@ async function createCustomerOrderViaApi(page: Page): Promise<{
     },
   });
   expect(orderRes.ok()).toBe(true);
-  return (await orderRes.json()) as {
+  const created = (await orderRes.json()) as {
     id: string;
     orderNumber: string;
     pickupCode: string;
   };
+  return { ...created, customerToken: accessToken };
 }
 
 test.describe('Quick Pick Merchant Mobile App (Expo) QA', () => {
@@ -201,7 +203,14 @@ test.describe('Quick Pick Merchant Mobile App (Expo) QA', () => {
     await page.waitForTimeout(200);
 
     allowExpectedHttpClientError = false;
-    await page.getByTestId('merchant-verify-code-input').fill(fulfillOrder.pickupCode);
+    const custOrderRes = await page.request.get(`${API_BASE}/orders/${fulfillOrder.id}`, {
+      headers: { Authorization: `Bearer ${fulfillOrder.customerToken}` },
+    });
+    expect(custOrderRes.ok()).toBe(true);
+    const revealedPickupCode = (
+      (await custOrderRes.json()) as { pickupCode: string }
+    ).pickupCode;
+    await page.getByTestId('merchant-verify-code-input').fill(revealedPickupCode);
     await page.getByTestId('merchant-verify-submit').click();
     await expect(page.getByTestId('merchant-verify-success')).toContainText(
       fulfillOrder.orderNumber,
@@ -214,7 +223,7 @@ test.describe('Quick Pick Merchant Mobile App (Expo) QA', () => {
 
     // Duplicate verification check
     allowExpectedHttpClientError = true;
-    await page.getByTestId('merchant-verify-code-input').fill(fulfillOrder.pickupCode);
+    await page.getByTestId('merchant-verify-code-input').fill(revealedPickupCode);
     await page.getByTestId('merchant-verify-submit').click();
     await expect(page.getByTestId('merchant-verify-error')).toBeVisible();
     allowExpectedHttpClientError = false;

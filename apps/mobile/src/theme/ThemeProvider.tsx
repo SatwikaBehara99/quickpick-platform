@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { getSecureItem, setSecureItem } from '../lib/storage';
+import { getAppDataItem, setAppDataItem } from '../lib/storage';
 
 export type MobileThemeMode = 'light' | 'dark';
 
@@ -96,7 +96,7 @@ export function MobileThemeProvider({ children }: { children: React.ReactNode })
   const [mode, setMode] = useState<MobileThemeMode>('light');
 
   useEffect(() => {
-    void getSecureItem(THEME_KEY).then((stored) => {
+    void getAppDataItem(THEME_KEY).then((stored) => {
       if (stored === 'dark' || stored === 'light') {
         setMode(stored);
       }
@@ -105,13 +105,13 @@ export function MobileThemeProvider({ children }: { children: React.ReactNode })
 
   const setTheme = useCallback((next: MobileThemeMode) => {
     setMode(next);
-    void setSecureItem(THEME_KEY, next);
+    void setAppDataItem(THEME_KEY, next);
   }, []);
 
   const toggleTheme = useCallback(() => {
     setMode((prev) => {
       const next: MobileThemeMode = prev === 'light' ? 'dark' : 'light';
-      void setSecureItem(THEME_KEY, next);
+      void setAppDataItem(THEME_KEY, next);
       return next;
     });
   }, []);

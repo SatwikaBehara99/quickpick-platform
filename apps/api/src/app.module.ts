@@ -10,7 +10,6 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { OrdersModule } from './modules/orders/orders.module';
 import { ShopsModule } from './modules/shops/shops.module';
 import { SupportModule } from './modules/support/support.module';
-import { UsersModule } from './modules/users/users.module';
 
 @Module({
   imports: [
@@ -21,7 +20,6 @@ import { UsersModule } from './modules/users/users.module';
     DatabaseModule,
     HealthModule,
     AuthModule,
-    UsersModule,
     ShopsModule,
     CatalogModule,
     NotificationsModule,

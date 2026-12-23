@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/components/AppHeader';
 import {
   MobileBadge,
@@ -18,10 +19,17 @@ import {
   MobileErrorBanner,
 } from '../../src/components/MobileUI';
 import { useMobileApp } from '../../src/context/MobileAppProvider';
+import { sanitizeCustomerRedirect } from '../../src/lib/format';
 import { useMobileTheme } from '../../src/theme/ThemeProvider';
+
+const isDemoOtpUiEnabled =
+  typeof __DEV__ === 'boolean'
+    ? __DEV__
+    : process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
 
 export default function MobileAuthScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { redirectTo } = useLocalSearchParams<{ redirectTo?: string }>();
   const { colors } = useMobileTheme();
   const { signIn, registerAccount, requestOtpCode, verifyOtpSignIn } = useMobileApp();
@@ -42,8 +50,9 @@ export default function MobileAuthScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const navigateBack = () => {
-    if (redirectTo) {
-      router.replace(redirectTo as Href);
+    const safeRedirect = sanitizeCustomerRedirect(redirectTo);
+    if (safeRedirect) {
+      router.replace(safeRedirect as Href);
     } else if (router.canGoBack()) {
       router.back();
     } else {
@@ -53,7 +62,7 @@ export default function MobileAuthScreen() {
 
   const handleSubmit = async () => {
     setError(null);
-    if (mode === 'otp') {
+    if (mode === 'otp' && isDemoOtpUiEnabled) {
       if (!otpIdentifier.trim()) {
         setError('Enter your phone number or email address.');
         return;
@@ -121,7 +130,13 @@ export default function MobileAuthScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(40, insets.bottom + 24) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         <MobileCard style={styles.card}>
           <MobileBadge
             label={mode === 'otp' ? 'DEMO OTP MODE (No SMS/Email)' : 'Secure JWT Session'}
@@ -159,19 +174,21 @@ export default function MobileAuthScreen() {
             >
               <Text style={[styles.tabText, { color: colors.fg }]}>Sign In</Text>
             </Pressable>
-            <Pressable
-              testID="mobile-auth-tab-otp"
-              onPress={() => {
-                setMode('otp');
-                setError(null);
-              }}
-              style={[
-                styles.tabBtn,
-                mode === 'otp' && { backgroundColor: colors.surface },
-              ]}
-            >
-              <Text style={[styles.tabText, { color: colors.fg }]}>Demo OTP</Text>
-            </Pressable>
+            {isDemoOtpUiEnabled && (
+              <Pressable
+                testID="mobile-auth-tab-otp"
+                onPress={() => {
+                  setMode('otp');
+                  setError(null);
+                }}
+                style={[
+                  styles.tabBtn,
+                  mode === 'otp' && { backgroundColor: colors.surface },
+                ]}
+              >
+                <Text style={[styles.tabText, { color: colors.fg }]}>Demo OTP</Text>
+              </Pressable>
+            )}
             <Pressable
               testID="mobile-auth-tab-register"
               onPress={() => {
@@ -210,7 +227,7 @@ export default function MobileAuthScreen() {
                   ]}
                 />
               </View>
-              {demoOtpValue && (
+              {isDemoOtpUiEnabled && demoOtpValue && (
                 <Text
                   testID="mobile-demo-otp-code"
                   style={{ color: colors.successFg, fontWeight: '700', fontSize: 12 }}

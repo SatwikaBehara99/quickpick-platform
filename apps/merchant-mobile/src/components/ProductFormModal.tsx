@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ValidatedProductPayload, validateProductEditorInput } from '../lib/format';
 import { useMerchantTheme } from '../theme/ThemeProvider';
 import { MerchantButton, MerchantErrorBanner } from './MerchantUI';
@@ -28,6 +29,7 @@ export function ProductFormModal({
   onSubmit: (payload: ValidatedProductPayload, editingProductId?: string) => Promise<void>;
 }) {
   const { colors } = useMerchantTheme();
+  const insets = useSafeAreaInsets();
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState('');
@@ -278,7 +280,15 @@ export function ProductFormModal({
             </View>
           </ScrollView>
 
-          <View style={[styles.footer, { borderTopColor: colors.border }]}>
+          <View
+            style={[
+              styles.footer,
+              {
+                borderTopColor: colors.border,
+                paddingBottom: Math.max(16, insets.bottom + 12),
+              },
+            ]}
+          >
             <MerchantButton
               label="Cancel"
               variant="outline"

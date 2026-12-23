@@ -9,6 +9,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../../src/components/AppHeader';
 import {
   MobileBadge,
@@ -33,6 +34,7 @@ const LIFECYCLE_STEPS: Array<{ status: OrderStatus; label: string }> = [
 export default function MobileOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors } = useMobileTheme();
   const {
     authToken,
@@ -121,7 +123,12 @@ export default function MobileOrderDetailScreen() {
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <AppHeader title="Order & Pickup Pass" showBack />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(40, insets.bottom + 24) },
+        ]}
+      >
         {loading && !order ? (
           <MobileLoadingState label="Loading pickup pass..." />
         ) : error && !order ? (
@@ -185,12 +192,15 @@ export default function MobileOrderDetailScreen() {
                           <MobileButton
                             testID="mobile-upi-approve-btn"
                             label="Simulate Success"
+                            loading={busyAction}
+                            disabled={busyAction}
                             onPress={() => void handleUpiSim('APPROVE')}
                             style={{ flex: 1 }}
                           />
                           <MobileButton
                             label="Simulate Fail"
                             variant="outline"
+                            disabled={busyAction}
                             onPress={() => void handleUpiSim('FAIL')}
                             style={{ flex: 1 }}
                           />

@@ -15,19 +15,23 @@
     },
     "preview": {
       "distribution": "internal",
+      "developmentClient": false,
       "android": {
         "buildType": "apk"
       },
       "env": {
+        "NODE_ENV": "production",
         "EXPO_PUBLIC_API_URL": "https://quickpick-platform.onrender.com/api"
       }
     },
     "production": {
       "autoIncrement": false,
+      "developmentClient": false,
       "android": {
         "buildType": "app-bundle"
       },
       "env": {
+        "NODE_ENV": "production",
         "EXPO_PUBLIC_API_URL": "https://quickpick-platform.onrender.com/api"
       }
     }

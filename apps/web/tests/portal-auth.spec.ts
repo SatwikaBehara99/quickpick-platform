@@ -304,6 +304,10 @@ test.describe('Independent Portal Authentication Isolation', () => {
     await page.getByTestId('header-signout-btn').click();
     await expect(page.getByLabel('Merchant Email')).toBeVisible();
 
+    // Unauthenticated /merchant/profile must enforce MerchantAuthGate
+    await page.goto('/merchant/profile');
+    await expect(page.getByTestId('merchant-auth-submit')).toBeVisible();
+
     await page.goto('/');
     await expect(page.getByTestId('header-signout-btn')).toBeVisible();
   });

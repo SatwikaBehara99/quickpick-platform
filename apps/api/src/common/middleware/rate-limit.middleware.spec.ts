@@ -113,4 +113,47 @@ describe('Sensitive endpoint rate limiter', () => {
       );
     }
   });
+
+  it('normalizes casing, repeated slashes, and protects PATCH /api/orders/:id/status strictly', () => {
+    const limiter = createSensitiveRateLimiter({
+      windowMs: 60_000,
+      maxRequests: 10,
+      authMaxRequests: 2,
+    });
+
+    const otpFirst = createMockRes();
+    limiter(
+      { originalUrl: '/api/AUTH//otp/request/', ip: '198.51.100.55' } as never,
+      otpFirst.res as never,
+      jest.fn(),
+    );
+    expect(otpFirst.getHeaders()['X-RateLimit-Limit']).toBe('2');
+
+    const statusFirst = createMockRes();
+    limiter(
+      { method: 'PATCH', originalUrl: '/api/orders/ord-123/status/', ip: '198.51.100.55' } as never,
+      statusFirst.res as never,
+      jest.fn(),
+    );
+    expect(statusFirst.getHeaders()['X-RateLimit-Limit']).toBe('2');
+    expect(statusFirst.getHeaders()['X-RateLimit-Remaining']).toBe('1');
+
+    const statusSecond = createMockRes();
+    limiter(
+      { method: 'PATCH', originalUrl: '/api/orders/ord-123/status', ip: '198.51.100.55' } as never,
+      statusSecond.res as never,
+      jest.fn(),
+    );
+    expect(statusSecond.getHeaders()['X-RateLimit-Remaining']).toBe('0');
+
+    const statusBlocked = createMockRes();
+    const nextSpy = jest.fn();
+    limiter(
+      { method: 'PATCH', originalUrl: '/api/orders/ord-123/status', ip: '198.51.100.55' } as never,
+      statusBlocked.res as never,
+      nextSpy,
+    );
+    expect(nextSpy).not.toHaveBeenCalled();
+    expect(statusBlocked.getStatus()).toBe(429);
+  });
 });

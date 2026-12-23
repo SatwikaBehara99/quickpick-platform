@@ -1,26 +1,30 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMobileApp } from '../../src/context/MobileAppProvider';
 import { useMobileTheme } from '../../src/theme/ThemeProvider';
 
 export default function CustomerTabsLayout() {
+  const insets = useSafeAreaInsets();
   const { colors } = useMobileTheme();
   const { cartCount } = useMobileApp();
+  const bottomInset = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
       backBehavior="history"
       screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: colors.brand,
         tabBarInactiveTintColor: colors.fgMuted,
         tabBarStyle: {
           backgroundColor: colors.tabBarBg,
           borderTopColor: colors.border,
-          height: 64,
-          paddingBottom: 8,
-          paddingTop: 4,
+          height: 58 + bottomInset,
+          paddingBottom: bottomInset,
+          paddingTop: 6,
         },
         tabBarIconStyle: {
           height: 24,
@@ -40,7 +44,7 @@ export default function CustomerTabsLayout() {
           title: 'Home',
           tabBarButtonTestID: 'tab-home',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'home' : 'home-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -50,7 +54,7 @@ export default function CustomerTabsLayout() {
           title: 'Search',
           tabBarButtonTestID: 'tab-search',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'sparkles' : 'sparkles-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'sparkles' : 'sparkles-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -60,7 +64,7 @@ export default function CustomerTabsLayout() {
           title: cartCount > 0 ? `Cart (${cartCount})` : 'Cart',
           tabBarButtonTestID: 'tab-cart',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'cart' : 'cart-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'cart' : 'cart-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -70,7 +74,7 @@ export default function CustomerTabsLayout() {
           title: 'Orders',
           tabBarButtonTestID: 'tab-orders',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -80,7 +84,7 @@ export default function CustomerTabsLayout() {
           title: 'Profile',
           tabBarButtonTestID: 'tab-profile',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'person' : 'person-outline'} size={20} color={color} />
+            <Ionicons name={focused ? 'person' : 'person-outline'} size={20} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />

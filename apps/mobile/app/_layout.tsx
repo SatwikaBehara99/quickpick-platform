@@ -18,7 +18,6 @@ function RootNavigator() {
       >
         <Stack.Screen name="index" />
         <Stack.Screen name="(customer)" />
-        <Stack.Screen name="(merchant)/index" options={{ headerShown: true, title: 'Merchant Mode' }} />
       </Stack>
     </>
   );

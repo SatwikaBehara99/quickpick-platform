@@ -74,6 +74,20 @@ export class AuthService {
       throw new BadRequestException('Selected city does not exist.');
     }
 
+    const trimmedShopName = dto.shopName.trim();
+    const existingShop = await this.prisma.shop.findFirst({
+      where: {
+        cityId: city.id,
+        name: { equals: trimmedShopName, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (existingShop) {
+      throw new ConflictException(
+        `A shop named "${trimmedShopName}" is already registered in ${city.name}.`,
+      );
+    }
+
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const createdUser = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -89,7 +103,7 @@ export class AuthService {
         data: {
           ownerId: user.id,
           cityId: city.id,
-          name: dto.shopName.trim(),
+          name: trimmedShopName,
           neighborhood:
             dto.neighborhood?.trim() || city.neighborhoods[0] || city.name,
           category: dto.shopCategory.trim(),
@@ -258,19 +272,29 @@ export class AuthService {
       );
     }
 
-    const otpCode = String(randomInt(100000, 999999));
+    const otpCode = String(randomInt(100000, 1000000));
     const codeHash = await bcrypt.hash(otpCode, 10);
     const expiresInSeconds = 600;
     const expiresAt = new Date(Date.now() + expiresInSeconds * 1000);
 
-    await this.prisma.otpVerification.create({
-      data: {
-        identifier: classified.normalized,
-        channel: classified.channel,
-        codeHash,
-        fullName: dto.fullName?.trim() || null,
-        expiresAt,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.otpVerification.updateMany({
+        where: {
+          identifier: classified.normalized,
+          consumedAt: null,
+        },
+        data: { consumedAt: new Date() },
+      });
+
+      await tx.otpVerification.create({
+        data: {
+          identifier: classified.normalized,
+          channel: classified.channel,
+          codeHash,
+          fullName: dto.fullName?.trim() || null,
+          expiresAt,
+        },
+      });
     });
 
     return {
@@ -324,17 +348,31 @@ export class AuthService {
 
     const matches = await bcrypt.compare(dto.otp.trim(), otpRecord.codeHash);
     if (!matches) {
-      await this.prisma.otpVerification.update({
-        where: { id: otpRecord.id },
+      await this.prisma.otpVerification.updateMany({
+        where: {
+          id: otpRecord.id,
+          consumedAt: null,
+          attempts: { lt: 5 },
+        },
         data: { attempts: { increment: 1 } },
       });
       throw new UnauthorizedException('Invalid 6-digit OTP code.');
     }
 
-    await this.prisma.otpVerification.update({
-      where: { id: otpRecord.id },
+    const claimed = await this.prisma.otpVerification.updateMany({
+      where: {
+        id: otpRecord.id,
+        consumedAt: null,
+        attempts: { lt: 5 },
+        expiresAt: { gt: new Date() },
+      },
       data: { consumedAt: new Date() },
     });
+    if (claimed.count === 0) {
+      throw new UnauthorizedException(
+        'This OTP has already been used or expired. Please request a fresh OTP.',
+      );
+    }
 
     let customer =
       classified.channel === 'EMAIL'

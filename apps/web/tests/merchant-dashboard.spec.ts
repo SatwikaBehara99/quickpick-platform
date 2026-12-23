@@ -131,9 +131,14 @@ test.describe('Quick Pick Merchant Dashboard QA', () => {
     await expect(
       page.getByTestId(`prepare-order-${createdOrder.orderNumber}`),
     ).toBeVisible();
-    const acceptedPickupCode = (
-      await page.getByTestId(`merchant-pickup-code-${createdOrder.orderNumber}`).innerText()
-    ).trim();
+    await expect(
+      page.getByTestId(`merchant-pickup-code-${createdOrder.orderNumber}`),
+    ).toContainText('••••••');
+    const custOrderDetailRes = await request.get(`${API_BASE}/orders/${createdOrder.id}`, {
+      headers: { Authorization: `Bearer ${customerToken}` },
+    });
+    expect(custOrderDetailRes.ok()).toBe(true);
+    const acceptedPickupCode = ((await custOrderDetailRes.json()) as { pickupCode: string }).pickupCode.trim();
     expect(acceptedPickupCode).toMatch(/^\d{6}$/);
 
     await page.getByTestId(`prepare-order-${createdOrder.orderNumber}`).click();

@@ -138,6 +138,7 @@ export class AiService {
 
     const candidateShops = await this.prisma.shop.findMany({
       where: shopWhere,
+      take: 250,
       include: {
         city: true,
         products: {

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PaymentMethod, ScheduleMode } from '@quickpick/shared-types';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsEnum,
   IsInt,
@@ -64,6 +65,7 @@ export class CreateOrderDto {
   @ApiPropertyOptional({ type: [CreateOrderItemDto] })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => CreateOrderItemDto)
   items?: CreateOrderItemDto[];
@@ -71,6 +73,7 @@ export class CreateOrderDto {
   @ApiPropertyOptional({ type: [CreateCustomOrderItemDto] })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => CreateCustomOrderItemDto)
   customItems?: CreateCustomOrderItemDto[];

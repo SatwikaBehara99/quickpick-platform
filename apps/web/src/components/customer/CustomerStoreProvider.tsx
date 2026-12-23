@@ -189,9 +189,6 @@ interface CustomerStoreContextValue {
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
-  isProfileModalOpen: boolean;
-  openProfileModal: () => void;
-  closeProfileModal: () => void;
   updateProfile: (payload: {
     fullName?: string;
     phone?: string;
@@ -302,7 +299,6 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
   const authUser = activeSession.user;
   const authLoading = activeSession.loading;
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -663,7 +659,6 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     authRevisionRef.current[targetPortal] += 1;
     const storage = typeof window !== 'undefined' ? window.localStorage : null;
     setSessionsByPortal((prev) => applyPortalSignOut(prev, targetPortal, storage));
-    setIsProfileModalOpen(false);
     setNotifications([]);
     setUnreadNotificationCount(0);
   }, [activePortal]);
@@ -881,15 +876,15 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
           return prev.map((i) =>
             i.product.id === product.id
               ? {
-                  ...i,
-                  quantity: Math.min(product.stockCount, i.quantity + qtyToUse),
-                  sourceDraftIds: Array.from(
-                    new Set([
-                      ...(i.sourceDraftIds ?? []),
-                      ...(target.sourceDraftId ? [target.sourceDraftId] : []),
-                    ]),
-                  ),
-                }
+                ...i,
+                quantity: Math.min(product.stockCount, i.quantity + qtyToUse),
+                sourceDraftIds: Array.from(
+                  new Set([
+                    ...(i.sourceDraftIds ?? []),
+                    ...(target.sourceDraftId ? [target.sourceDraftId] : []),
+                  ]),
+                ),
+              }
               : i,
           );
         }
@@ -1016,15 +1011,14 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     const modeLabel =
       scheduleMode === ScheduleMode.PICKUP_AT ? 'Pickup At' : 'Ready By';
     const computedLabel = effectiveRequestedIso
-      ? `${modeLabel} ${
-          override?.customClockText?.trim() ||
-          new Date(effectiveRequestedIso).toLocaleTimeString('en-IN', {
-            timeZone: 'Asia/Kolkata',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-          })
-        }`
+      ? `${modeLabel} ${override?.customClockText?.trim() ||
+      new Date(effectiveRequestedIso).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+      }`
       : `${modeLabel}: ${selectedPickupSlot.label} (${selectedPickupSlot.windowText})`;
 
     try {
@@ -1142,9 +1136,6 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     isAuthModalOpen,
     openAuthModal: () => setIsAuthModalOpen(true),
     closeAuthModal: () => setIsAuthModalOpen(false),
-    isProfileModalOpen,
-    openProfileModal: () => setIsProfileModalOpen(true),
-    closeProfileModal: () => setIsProfileModalOpen(false),
     updateProfile,
     signIn,
     registerAccount,

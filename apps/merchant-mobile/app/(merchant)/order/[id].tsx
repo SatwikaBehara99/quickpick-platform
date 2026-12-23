@@ -9,7 +9,8 @@ import {
 import { canTransitionOrderStatus } from '@quickpick/validation';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MerchantHeader } from '../../../src/components/MerchantHeader';
 import {
   MerchantBadge,
@@ -26,6 +27,7 @@ import { useMerchantTheme } from '../../../src/theme/ThemeProvider';
 export default function MerchantOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors } = useMerchantTheme();
   const { authToken, orders, changeOrderStatus } = useMerchantApp();
 
@@ -75,11 +77,13 @@ export default function MerchantOrderDetailScreen() {
   };
 
   const statusMeta = order ? ORDER_STATUS_META[order.status] : null;
-  const otpVisible =
+  const showOtpBox =
     order &&
-    order.status !== OrderStatus.PENDING &&
-    order.status !== OrderStatus.CANCELLED &&
-    order.status !== OrderStatus.REJECTED;
+    (order.status === OrderStatus.CONFIRMED ||
+      order.status === OrderStatus.PREPARING ||
+      order.status === OrderStatus.READY_FOR_PICKUP ||
+      order.status === OrderStatus.PICKED_UP);
+  const otpVerified = order?.status === OrderStatus.PICKED_UP;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
@@ -90,7 +94,17 @@ export default function MerchantOrderDetailScreen() {
         refreshing={loading}
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(40, insets.bottom + 24) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         {loading && !order ? (
           <MerchantLoadingState label="Loading order details..." />
         ) : error && !order ? (
@@ -148,7 +162,7 @@ export default function MerchantOrderDetailScreen() {
                 </Text>
               </View>
 
-              {otpVisible && (
+              {showOtpBox && (
                 <View
                   style={[
                     styles.box,
@@ -162,7 +176,7 @@ export default function MerchantOrderDetailScreen() {
                   ]}
                 >
                   <Text style={[styles.boxLabel, { color: colors.brandSoftFg }]}>
-                    Pickup OTP
+                    {otpVerified ? 'Verified Pickup OTP' : 'Customer Holds OTP'}
                   </Text>
                   <Text
                     numberOfLines={1}
@@ -175,7 +189,7 @@ export default function MerchantOrderDetailScreen() {
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    {order.pickupCode}
+                    {otpVerified ? order.pickupCode : '••••••'}
                   </Text>
                 </View>
               )}
@@ -329,6 +343,7 @@ export default function MerchantOrderDetailScreen() {
           </>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

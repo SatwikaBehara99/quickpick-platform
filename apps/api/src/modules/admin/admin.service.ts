@@ -53,115 +53,143 @@ export class AdminService {
     @Optional() private readonly notifications?: NotificationsService,
   ) { }
 
-  /** Computes platform-wide metrics directly from PostgreSQL records. */
+  /** Computes platform-wide metrics directly via PostgreSQL aggregations. */
   async getOverview(): Promise<AdminOverviewMetrics> {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    const [users, shops, products, orders] = await Promise.all([
-      this.prisma.user.findMany({
-        select: { role: true, isActive: true },
+    const [
+      userGroups,
+      shopGroups,
+      productGroups,
+      orderGroups,
+      todayOrdersAgg,
+      todayValidSalesAgg,
+    ] = await Promise.all([
+      this.prisma.user.groupBy({
+        by: ['role', 'isActive'],
+        _count: { _all: true },
       }),
-      this.prisma.shop.findMany({
-        select: { status: true },
+      this.prisma.shop.groupBy({
+        by: ['status'],
+        _count: { _all: true },
       }),
-      this.prisma.product.findMany({
-        select: { moderationStatus: true, isAvailable: true },
+      this.prisma.product.groupBy({
+        by: ['moderationStatus', 'isAvailable'],
+        _count: { _all: true },
       }),
-      this.prisma.order.findMany({
-        select: { status: true, totalMinor: true, createdAt: true },
+      this.prisma.order.groupBy({
+        by: ['status'],
+        _count: { _all: true },
+        _sum: { totalMinor: true },
+      }),
+      this.prisma.order.aggregate({
+        where: { createdAt: { gte: startOfToday } },
+        _count: { _all: true },
+      }),
+      this.prisma.order.aggregate({
+        where: {
+          createdAt: { gte: startOfToday },
+          status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REJECTED] },
+        },
+        _sum: { totalMinor: true },
       }),
     ]);
 
     let totalCustomers = 0;
     let totalMerchants = 0;
+    let totalUsers = 0;
     let activeUsers = 0;
     let suspendedUsers = 0;
-    for (const u of users) {
-      if (u.role === UserRole.CUSTOMER) totalCustomers++;
-      if (u.role === UserRole.MERCHANT) totalMerchants++;
-      if (u.isActive) activeUsers++;
-      else suspendedUsers++;
+    for (const g of userGroups) {
+      const count = g._count._all;
+      totalUsers += count;
+      if (g.role === UserRole.CUSTOMER) totalCustomers += count;
+      if (g.role === UserRole.MERCHANT) totalMerchants += count;
+      if (g.isActive) activeUsers += count;
+      else suspendedUsers += count;
     }
 
+    let totalShops = 0;
     let pendingShops = 0;
     let approvedShops = 0;
     let suspendedShops = 0;
     let rejectedShops = 0;
-    for (const s of shops) {
-      if (s.status === ShopStatus.PENDING_APPROVAL) pendingShops++;
-      else if (s.status === ShopStatus.APPROVED) approvedShops++;
-      else if (s.status === ShopStatus.SUSPENDED) suspendedShops++;
-      else if (s.status === ShopStatus.REJECTED) rejectedShops++;
+    for (const g of shopGroups) {
+      const count = g._count._all;
+      totalShops += count;
+      if (g.status === ShopStatus.PENDING_APPROVAL) pendingShops = count;
+      else if (g.status === ShopStatus.APPROVED) approvedShops = count;
+      else if (g.status === ShopStatus.SUSPENDED) suspendedShops = count;
+      else if (g.status === ShopStatus.REJECTED) rejectedShops = count;
     }
 
+    let totalProducts = 0;
     let approvedProducts = 0;
     let rejectedProducts = 0;
     let pendingProducts = 0;
     let disabledProducts = 0;
-    for (const p of products) {
-      if (p.moderationStatus === ProductModerationStatus.APPROVED) approvedProducts++;
-      else if (p.moderationStatus === ProductModerationStatus.REJECTED) rejectedProducts++;
-      else if (p.moderationStatus === ProductModerationStatus.PENDING) pendingProducts++;
-      if (!p.isAvailable) disabledProducts++;
+    for (const g of productGroups) {
+      const count = g._count._all;
+      totalProducts += count;
+      if (g.moderationStatus === ProductModerationStatus.APPROVED) approvedProducts += count;
+      else if (g.moderationStatus === ProductModerationStatus.REJECTED) rejectedProducts += count;
+      else if (g.moderationStatus === ProductModerationStatus.PENDING) pendingProducts += count;
+      if (!g.isAvailable) disabledProducts += count;
     }
 
-    let todayOrdersCount = 0;
+    let totalOrders = 0;
     let activeOrdersCount = 0;
     let completedOrdersCount = 0;
     let cancelledOrRejectedOrdersCount = 0;
     let platformOrderTotalMinor = 0;
     let pickedUpOrderTotalMinor = 0;
-    let todayOrderTotalMinor = 0;
 
-    for (const o of orders) {
+    for (const g of orderGroups) {
+      const count = g._count._all;
+      const sum = g._sum.totalMinor ?? 0;
+      totalOrders += count;
+
       const isCancelledOrRejected =
-        o.status === OrderStatus.CANCELLED || o.status === OrderStatus.REJECTED;
-      if (o.status === OrderStatus.PICKED_UP) {
-        completedOrdersCount++;
-        pickedUpOrderTotalMinor += o.totalMinor;
+        g.status === OrderStatus.CANCELLED || g.status === OrderStatus.REJECTED;
+      if (g.status === OrderStatus.PICKED_UP) {
+        completedOrdersCount = count;
+        pickedUpOrderTotalMinor = sum;
       } else if (isCancelledOrRejected) {
-        cancelledOrRejectedOrdersCount++;
+        cancelledOrRejectedOrdersCount += count;
       } else {
-        activeOrdersCount++;
+        activeOrdersCount += count;
       }
 
       if (!isCancelledOrRejected) {
-        platformOrderTotalMinor += o.totalMinor;
-      }
-
-      if (o.createdAt >= startOfToday) {
-        todayOrdersCount++;
-        if (!isCancelledOrRejected) {
-          todayOrderTotalMinor += o.totalMinor;
-        }
+        platformOrderTotalMinor += sum;
       }
     }
 
     return {
       totalCustomers,
       totalMerchants,
-      totalUsers: users.length,
+      totalUsers,
       activeUsers,
       suspendedUsers,
-      totalShops: shops.length,
+      totalShops,
       pendingShops,
       approvedShops,
       suspendedShops,
       rejectedShops,
-      totalProducts: products.length,
+      totalProducts,
       approvedProducts,
       rejectedProducts,
       pendingProducts,
       disabledProducts,
-      totalOrders: orders.length,
-      todayOrdersCount,
+      totalOrders,
+      todayOrdersCount: todayOrdersAgg._count._all,
       activeOrdersCount,
       completedOrdersCount,
       cancelledOrRejectedOrdersCount,
       platformOrderTotalMinor,
       pickedUpOrderTotalMinor,
-      todayOrderTotalMinor,
+      todayOrderTotalMinor: todayValidSalesAgg._sum.totalMinor ?? 0,
       paymentModel: 'PAY_AT_PICKUP',
     };
   }
@@ -265,9 +293,16 @@ export class AdminService {
       throw new NotFoundException('Shop not found.');
     }
 
+    const updateData: { status: ShopStatus; isOpen?: boolean } = {
+      status: dto.status,
+    };
+    if (dto.status !== ShopStatus.APPROVED) {
+      updateData.isOpen = false;
+    }
+
     const updated = await this.prisma.shop.update({
       where: { id: shopId },
-      data: { status: dto.status },
+      data: updateData,
       include: {
         owner: { select: { fullName: true, email: true, isActive: true } },
         city: { select: { name: true } },
@@ -511,7 +546,7 @@ export class AdminService {
       shopStatus: o.shop.status as ShopStatus,
       pickupInstructions: o.shop.pickupInstructions,
       status: o.status as OrderStatus,
-      pickupCode: o.pickupCode,
+      pickupCode: o.status === OrderStatus.PICKED_UP ? o.pickupCode : '••••••',
       pickupWindowLabel: o.pickupWindowLabel,
       pickupWindowStart: o.pickupWindowStart.toISOString(),
       pickupWindowEnd: o.pickupWindowEnd.toISOString(),
@@ -646,7 +681,7 @@ export class AdminService {
     return this.mapAdminProduct(updated);
   }
 
-  /** Computes PostgreSQL-backed order trends, shop performance, and top products. */
+  /** Computes PostgreSQL-backed order trends, shop performance, and top products using bounded DB aggregations. */
   async getAnalytics(): Promise<AdminAnalyticsData> {
     const days = 14;
     const today = new Date();
@@ -654,14 +689,33 @@ export class AdminService {
     const windowStart = new Date(today);
     windowStart.setDate(today.getDate() - (days - 1));
 
-    const [orders, shops, orderItems] = await Promise.all([
+    const [
+      statusGroups,
+      shopStatusGroups,
+      recentOrders,
+      shops,
+      orderItems,
+    ] = await Promise.all([
+      this.prisma.order.groupBy({
+        by: ['status'],
+        _count: { _all: true },
+      }),
+      this.prisma.order.groupBy({
+        by: ['shopId', 'status'],
+        _count: { _all: true },
+        _sum: { totalMinor: true },
+      }),
       this.prisma.order.findMany({
+        where: {
+          createdAt: { gte: windowStart },
+        },
         select: {
-          shopId: true,
           status: true,
           totalMinor: true,
           createdAt: true,
         },
+        orderBy: { createdAt: 'desc' },
+        take: 5000,
       }),
       this.prisma.shop.findMany({
         select: {
@@ -670,10 +724,13 @@ export class AdminService {
           category: true,
           status: true,
         },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
       }),
       this.prisma.orderItem.findMany({
         where: {
           order: {
+            createdAt: { gte: windowStart },
             status: {
               notIn: [OrderStatus.CANCELLED, OrderStatus.REJECTED],
             },
@@ -690,6 +747,8 @@ export class AdminService {
             },
           },
         },
+        orderBy: { id: 'desc' },
+        take: 5000,
       }),
     ]);
 
@@ -709,6 +768,10 @@ export class AdminService {
     for (const s of Object.values(OrderStatus)) {
       statusCounts.set(s, 0);
     }
+    for (const grp of statusGroups ?? []) {
+      const st = grp.status as OrderStatus;
+      statusCounts.set(st, grp._count._all);
+    }
 
     const shopPerfMap = new Map<
       string,
@@ -723,25 +786,28 @@ export class AdminService {
       });
     }
 
-    for (const o of orders) {
-      const status = o.status as OrderStatus;
-      statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
-
+    for (const grp of shopStatusGroups ?? []) {
+      const perf = shopPerfMap.get(grp.shopId);
+      if (!perf) continue;
+      const status = grp.status as OrderStatus;
       const isCancelledOrRejected =
         status === OrderStatus.CANCELLED || status === OrderStatus.REJECTED;
+      const totalMinor = grp._sum.totalMinor ?? 0;
 
-      const perf = shopPerfMap.get(o.shopId);
-      if (perf) {
-        perf.totalOrders++;
-        if (status === OrderStatus.PICKED_UP) {
-          perf.completedOrders++;
-          perf.pickedUpTotalMinor += o.totalMinor;
-        }
-        if (!isCancelledOrRejected) {
-          perf.orderTotalMinor += o.totalMinor;
-        }
+      perf.totalOrders += grp._count._all;
+      if (status === OrderStatus.PICKED_UP) {
+        perf.completedOrders += grp._count._all;
+        perf.pickedUpTotalMinor += totalMinor;
       }
+      if (!isCancelledOrRejected) {
+        perf.orderTotalMinor += totalMinor;
+      }
+    }
 
+    for (const o of recentOrders) {
+      const status = o.status as OrderStatus;
+      const isCancelledOrRejected =
+        status === OrderStatus.CANCELLED || status === OrderStatus.REJECTED;
       if (o.createdAt >= windowStart) {
         const key = this.toLocalDateKey(o.createdAt);
         const bucket = dayMap.get(key);

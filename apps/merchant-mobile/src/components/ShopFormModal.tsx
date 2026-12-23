@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CreateMerchantShopPayload,
   UpdateMerchantShopProfilePayload,
@@ -50,6 +51,7 @@ export function ShopFormModal({
   ) => Promise<void>;
 }) {
   const { colors } = useMerchantTheme();
+  const insets = useSafeAreaInsets();
 
   const [cityId, setCityId] = useState('bengaluru');
   const [name, setName] = useState('');
@@ -426,7 +428,15 @@ export function ShopFormModal({
             </View>
           </ScrollView>
 
-          <View style={[styles.footer, { borderTopColor: colors.border }]}>
+          <View
+            style={[
+              styles.footer,
+              {
+                borderTopColor: colors.border,
+                paddingBottom: Math.max(16, insets.bottom + 12),
+              },
+            ]}
+          >
             <MerchantButton
               label="Cancel"
               variant="outline"
