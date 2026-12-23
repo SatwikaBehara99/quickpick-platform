@@ -876,15 +876,15 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
           return prev.map((i) =>
             i.product.id === product.id
               ? {
-                  ...i,
-                  quantity: Math.min(product.stockCount, i.quantity + qtyToUse),
-                  sourceDraftIds: Array.from(
-                    new Set([
-                      ...(i.sourceDraftIds ?? []),
-                      ...(target.sourceDraftId ? [target.sourceDraftId] : []),
-                    ]),
-                  ),
-                }
+                ...i,
+                quantity: Math.min(product.stockCount, i.quantity + qtyToUse),
+                sourceDraftIds: Array.from(
+                  new Set([
+                    ...(i.sourceDraftIds ?? []),
+                    ...(target.sourceDraftId ? [target.sourceDraftId] : []),
+                  ]),
+                ),
+              }
               : i,
           );
         }
@@ -1011,15 +1011,14 @@ export function CustomerStoreProvider({ children }: { children: React.ReactNode 
     const modeLabel =
       scheduleMode === ScheduleMode.PICKUP_AT ? 'Pickup At' : 'Ready By';
     const computedLabel = effectiveRequestedIso
-      ? `${modeLabel} ${
-          override?.customClockText?.trim() ||
-          new Date(effectiveRequestedIso).toLocaleTimeString('en-IN', {
-            timeZone: 'Asia/Kolkata',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-          })
-        }`
+      ? `${modeLabel} ${override?.customClockText?.trim() ||
+      new Date(effectiveRequestedIso).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+      }`
       : `${modeLabel}: ${selectedPickupSlot.label} (${selectedPickupSlot.windowText})`;
 
     try {
