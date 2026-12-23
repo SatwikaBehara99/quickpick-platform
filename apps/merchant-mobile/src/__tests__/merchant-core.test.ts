@@ -23,8 +23,14 @@ jest.mock('react-native', () => ({
 }));
 
 import { resolveApiBaseUrl } from '../config/env';
-import { validateProductEditorInput } from '../lib/format';
-import { getSecureItem, removeSecureItem, setSecureItem } from '../lib/storage';
+import { validateMerchantSignupInput, validateProductEditorInput } from '../lib/format';
+import {
+  getPreferenceItem,
+  getSecureItem,
+  removeSecureItem,
+  setPreferenceItem,
+  setSecureItem,
+} from '../lib/storage';
 import {
   MerchantApiError,
   createMerchantProduct,
@@ -32,6 +38,7 @@ import {
   fetchCities,
   fetchMerchantShops,
   loginMerchant,
+  registerMerchant,
   toggleMerchantShopOpen,
   updateMerchantOrderStatus,
   updateMerchantShopProfile,
@@ -333,5 +340,129 @@ describe('Merchant API client & role/lifecycle protections', () => {
     expect(patchUrl).toMatch(/\/shops\/shop-new$/);
     expect(patchInit.method).toBe('PATCH');
     expect((patchInit.headers as Record<string, string>).Authorization).toBe('Bearer m-jwt');
+  });
+
+  it('enforces HTTPS API URLs in release builds and stores theme outside SecureStore', async () => {
+    expect(() => resolveApiBaseUrl(undefined, null, 'android', false)).toThrow(
+      /EXPO_PUBLIC_API_URL/,
+    );
+    expect(() =>
+      resolveApiBaseUrl('http://merchant-api.example/api', null, 'android', false),
+    ).toThrow(/HTTPS/i);
+    expect(
+      resolveApiBaseUrl('https://merchant-api.example/api/', null, 'android', false),
+    ).toBe('https://merchant-api.example/api');
+
+    mockPlatformOs = 'android';
+    jest.clearAllMocks();
+    await setPreferenceItem('quickpick_merchant_mobile_theme', 'dark');
+    expect(await getPreferenceItem('quickpick_merchant_mobile_theme')).toBe('dark');
+    expect(mockSecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(mockSecureStore.getItemAsync).not.toHaveBeenCalled();
+
+    const longUrl = `https://cdn.example.com/${'a'.repeat(500)}`;
+    const invalid = validateProductEditorInput({
+      name: 'Tea',
+      category: 'Grocery',
+      priceRupees: '50',
+      stockCount: '5',
+      description: '',
+      unitLabel: '',
+      badge: '',
+      imageUrl: longUrl,
+      isAvailable: true,
+    });
+    expect(invalid.valid).toBe(false);
+  });
+
+  it('validates merchant signup owner & shop details and submits POST /auth/register/merchant safely', async () => {
+    const mismatch = validateMerchantSignupInput({
+      fullName: 'Lakshmi Narayana',
+      phone: '9440112201',
+      email: 'owner@shop.in',
+      password: 'Password123',
+      confirmPassword: 'Different123',
+      shopName: 'Sri Kanaka Tiffins',
+      shopCategory: 'Food & Tiffins',
+      cityId: 'vizianagaram',
+      shopAddress: '12-4-18 MG Road, Vizianagaram',
+    });
+    expect(mismatch.valid).toBe(false);
+
+    const badPhone = validateMerchantSignupInput({
+      fullName: 'Lakshmi Narayana',
+      phone: '12345',
+      email: 'owner@shop.in',
+      password: 'Password123',
+      confirmPassword: 'Password123',
+      shopName: 'Sri Kanaka Tiffins',
+      shopCategory: 'Food & Tiffins',
+      cityId: 'vizianagaram',
+      shopAddress: '12-4-18 MG Road, Vizianagaram',
+    });
+    expect(badPhone.valid).toBe(false);
+
+    const ok = validateMerchantSignupInput({
+      fullName: '  Lakshmi Narayana ',
+      phone: '9440112201',
+      email: 'Owner@Shop.IN ',
+      password: 'Password123',
+      confirmPassword: 'Password123',
+      shopName: ' Sri Kanaka Tiffins ',
+      shopCategory: 'Food & Tiffins',
+      cityId: 'vizianagaram',
+      shopAddress: ' 12-4-18 MG Road, Vizianagaram ',
+      neighborhood: ' Clock Tower ',
+    });
+    expect(ok.valid).toBe(true);
+    if (!ok.valid) return;
+    expect(ok.payload.phone).toBe('+919440112201');
+    expect(ok.payload.email).toBe('owner@shop.in');
+
+    const mockFetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          accessToken: 'pending-merchant-jwt',
+          user: {
+            id: 'merch-new',
+            email: 'owner@shop.in',
+            fullName: 'Lakshmi Narayana',
+            role: UserRole.MERCHANT,
+            createdAt: '',
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({ message: 'An account with this email already exists.' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          accessToken: 'bad-role-jwt',
+          user: {
+            id: 'cust-new',
+            email: 'c@shop.in',
+            fullName: 'Bad Role',
+            role: UserRole.CUSTOMER,
+            createdAt: '',
+          },
+        }),
+      });
+    global.fetch = mockFetch as unknown as typeof fetch;
+
+    const auth = await registerMerchant(ok.payload);
+    expect(auth.user.role).toBe(UserRole.MERCHANT);
+    const [regUrl, regInit] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(regUrl).toMatch(/\/auth\/register\/merchant$/);
+    expect(regInit.method).toBe('POST');
+
+    await expect(registerMerchant(ok.payload)).rejects.toEqual(
+      new MerchantApiError('An account with this email already exists.', 409),
+    );
+    await expect(registerMerchant(ok.payload)).rejects.toMatchObject({ statusCode: 403 });
   });
 });

@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../../src/components/AppHeader';
 import {
   MobileBadge,
@@ -28,6 +29,7 @@ import { useMobileTheme } from '../../../src/theme/ThemeProvider';
 export default function MobileShopDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors } = useMobileTheme();
   const {
     activeCoordinates,
@@ -110,7 +112,12 @@ export default function MobileShopDetailScreen() {
           />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: (cartCount > 0 ? 110 : 32) + insets.bottom },
+          ]}
+        >
           {/* Shop Overview */}
           <MobileCard style={styles.heroCard}>
             <View style={styles.badgeRow}>
@@ -388,7 +395,16 @@ export default function MobileShopDetailScreen() {
       )}
 
       {cartCount > 0 && (
-        <View style={[styles.bottomBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+        <View
+          style={[
+            styles.bottomBar,
+            {
+              backgroundColor: colors.surface,
+              borderTopColor: colors.border,
+              paddingBottom: Math.max(12, insets.bottom + 8),
+            },
+          ]}
+        >
           <View>
             <Text style={[styles.barTitle, { color: colors.fg }]}>
               {cartCount} item{cartCount === 1 ? '' : 's'} · {formatPriceMinor(cartSubtotalMinor)}

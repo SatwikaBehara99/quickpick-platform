@@ -180,8 +180,8 @@ export function MerchantAuthGate({ children }: { children: React.ReactNode }) {
                 setError(null);
               }}
               className={`flex-1 rounded-lg py-2 transition ${mode === 'register'
-                  ? 'bg-surface text-fg shadow-sm'
-                  : 'text-fg-muted hover:text-fg'
+                ? 'bg-surface text-fg shadow-sm'
+                : 'text-fg-muted hover:text-fg'
                 }`}
             >
               Register as Merchant

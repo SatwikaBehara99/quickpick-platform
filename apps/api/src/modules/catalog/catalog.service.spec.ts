@@ -4,7 +4,7 @@ import { CatalogService } from './catalog.service';
 
 describe('CatalogService', () => {
   const mockPrisma = {
-    shop: { findUnique: jest.fn() },
+    shop: { findUnique: jest.fn(), count: jest.fn() },
     product: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
@@ -17,6 +17,7 @@ describe('CatalogService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPrisma.shop.count.mockResolvedValue(1);
     catalogService = new CatalogService(mockPrisma as never);
   });
 
@@ -202,5 +203,22 @@ describe('CatalogService', () => {
         }),
       }),
     );
+  });
+
+  it('blocks pending merchants from creating or updating products', async () => {
+    mockPrisma.shop.count.mockResolvedValue(0);
+
+    await expect(
+      catalogService.createProduct('shop-1', 'pending-merch', {
+        name: 'Croissant',
+        category: 'Bakery',
+        priceMinor: 12000,
+        stockCount: 5,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      catalogService.updateProduct('prod-1', 'pending-merch', { stockCount: 10 }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

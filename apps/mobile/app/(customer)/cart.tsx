@@ -3,6 +3,8 @@ import { buildKolkataDateTimeIso } from '@quickpick/validation';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/components/AppHeader';
 import {
   MobileBadge,
@@ -58,6 +61,7 @@ function getDefaultKolkataPickup(): { dateStr: string; clockStr: string } {
 
 export default function MobileCartScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors } = useMobileTheme();
   const {
     authUser,
@@ -159,7 +163,17 @@ export default function MobileCartScreen() {
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <AppHeader title="Your Pickup Cart" />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(40, insets.bottom + 24) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         {!hasAnyItems ? (
           <MobileEmptyState
             testID="mobile-cart-empty"
@@ -441,6 +455,7 @@ export default function MobileCartScreen() {
           </>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

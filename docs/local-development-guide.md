@@ -6,9 +6,8 @@ Follow this step-by-step guide to start every Quick Pick service locally in the 
 
 ## 1. Open the Project Root
 
-1. Open the workspace root in Antigravity:
-   `C:\Projects\QuickPick`
-2. Open the Integrated Terminal (**Terminal → New Terminal**) and verify you are in `C:\Projects\QuickPick`.
+1. Open the repository root in your editor/IDE.
+2. Open the Integrated Terminal (**Terminal → New Terminal**) and verify you are at the repository root.
 3. On Windows PowerShell, use `npm.cmd` (for example `npm.cmd run dev:api`) so PowerShell does not block `npm.ps1` script execution policies.
 
 ---
@@ -56,7 +55,7 @@ npm.cmd --workspace=apps/api exec -- prisma migrate deploy
 
 ## 4. Exact Commands to Start Each Service
 
-Run all commands below from `C:\Projects\QuickPick`.
+Run all commands below from the repository root.
 
 ### Backend & Web Services
 

@@ -53,9 +53,6 @@ export function normalizePhoneNumber(rawInput: string): string | null {
   if (digits.length >= 10 && digits.length <= 15 && trimmed.startsWith('+')) {
     return `+${digits}`;
   }
-  if (digits.length === 10) {
-    return `+91${digits}`;
-  }
   return null;
 }
 

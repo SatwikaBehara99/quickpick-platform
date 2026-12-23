@@ -10,7 +10,7 @@ Neighborhood brick-and-mortar shops (bakeries, grocers, cafes, pharmacies, and s
 - Merchants operate a full real-time fulfillment dashboard across Web and Mobile without sharing customers' pickup codes until counter handoff.
 - Admins verify shops, moderate catalogs, govern accounts, and monitor platform-wide pickup reservations.
 
-> **Current Project Stage:** Feature-complete **QP-17 Portfolio Freeze** across NestJS API, PostgreSQL + Prisma, Next.js Web (Customer, Merchant, Admin), Customer Expo App, and Merchant Expo App.
+> **Current Project Stage:** Hardened multi-portal portfolio MVP across NestJS API, PostgreSQL + Prisma, independent Next.js Web portals (Customer `:3000`, Merchant `:3001`, Admin `:3002`), Customer Expo App, and Merchant Expo App.
 
 ---
 
@@ -24,12 +24,12 @@ Neighborhood brick-and-mortar shops (bakeries, grocers, cafes, pharmacies, and s
 
 ## Applications
 
-1. **Customer Website** (`apps/web`: `/`, `/customer`, `/customer/shops/[id]`, `/customer/orders`, `/customer/orders/confirmation`) — Search-first discovery, Gemini Smart Search + deterministic fallback with configurable 1–10 km nearby radius & same-shop multi-product matching, city/geolocation filtering, persistent cart, pickup slot checkout, order history, self-service cancellation, and 6-digit pickup pass.
-2. **Merchant Website** (`apps/web/merchant`) — Shop onboarding & profile editing (`POST /api/shops`, `PATCH /api/shops/:id`), live 20-second order queue auto-refresh, order status transitions (`PENDING -> CONFIRMED -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP`), counter pickup verification, catalog CRUD, and store open/closed toggle.
-3. **Admin Console** (`apps/web/admin`) — PostgreSQL-backed overview metrics, shop approval/suspension/rejection, customer & merchant account governance, order oversight, product moderation, and pay-at-pickup analytics.
-4. **Customer Mobile App** (`apps/mobile`) — Dedicated Expo React Native customer app with search-first home, `expo-location` GPS discovery, Gemini Smart Search (radius & same-shop bundle support), shop catalogs with product imagery, cart, pay-at-pickup checkout, `expo-secure-store` JWT persistence, order history & self-service cancellation, vector tab navigation, and Light/Dark themes.
-5. **Merchant Mobile App** (`apps/merchant-mobile`) — Dedicated Expo React Native partner app with strict `MERCHANT`-role login gate, shop creation onboarding & profile editor, multi-shop switching, 20-second active order queue polling, daily metrics, order acceptance/preparation workflow, 6-digit pickup code verification, product/stock CRUD modal, store open/closed toggle, vector tab navigation, and Light/Dark themes.
-6. **Backend API** (`apps/api`) — NestJS Modular Monolith with Prisma ORM (`postgresql`), JWT + `@Roles(...)` RBAC, atomic stock/order transactions (including `PATCH /api/orders/:id/cancel`), shop ownership governance (`PATCH /api/shops/:id`), Swagger OpenAPI (`/api/docs`), backend-only `@google/genai` smart search (`POST /api/ai/smart-search`), and sliding-window rate limiting on auth/pickup/AI endpoints.
+1. **Customer Website** (`http://localhost:3000` via `npm.cmd run dev:web` — `/`, `/customer`, `/customer/shops/[id]`, `/customer/orders`, `/customer/orders/confirmation`, `/customer/profile`, `/support`) — Search-first discovery, natural-language shopping list builder (catalog items + `CUSTOM_TEXT` requests), Gemini Smart Search + deterministic fallback with configurable 1–10 km radius & same-shop matching, city/geolocation filtering, persistent cart, `Ready By` / `Pickup At` slot selection & schedule negotiation, `CASH_AT_SHOP` or `UPI_DEMO` (portfolio simulation), order history, notifications polling (every 5s/15s), self-service cancellation, support tickets, and 6-digit pickup pass (`CONFIRMED` onward).
+2. **Merchant Website** (`http://localhost:3001` via `npm.cmd run dev:merchant` — `/merchant`, `/merchant/profile`) — Independent merchant session, shop onboarding & profile editing (`POST /api/shops`, `PATCH /api/shops/:id`), live 5-second order queue auto-refresh, status transitions (`PENDING -> CONFIRMED -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP`), counter pickup verification, catalog CRUD, and store open/closed toggle.
+3. **Admin Console** (`http://localhost:3002` via `npm.cmd run dev:admin` — `/admin`) — Independent admin session, PostgreSQL-backed overview metrics, shop approval/suspension/rejection, customer & merchant account governance, order oversight, simulated payments log, support ticket resolution, activity audit logs, product moderation, and analytics.
+4. **Customer Mobile App** (`apps/mobile`) — Dedicated Expo React Native customer app with search-first home, shopping list builder, `expo-location` GPS discovery, Gemini Smart Search (radius & same-shop bundle support), shop catalogs, persistent isolated cart, `CASH_AT_SHOP` / `UPI_DEMO` checkout, `expo-secure-store` JWT persistence, order history (20s polling) & live order status (5s polling), self-service cancellation, vector tab navigation, and Light/Dark themes.
+5. **Merchant Mobile App** (`apps/merchant-mobile`) — Dedicated Expo React Native partner app with strict `MERCHANT`-role login gate, shop creation onboarding & profile editor, multi-shop switching, 6-second active order queue polling, daily metrics, order acceptance/preparation workflow, 6-digit pickup code verification, product/stock CRUD modal, store open/closed toggle, vector tab navigation, and Light/Dark themes.
+6. **Backend API** (`apps/api`) — NestJS Modular Monolith (`AuthModule`, `ShopsModule`, `CatalogModule`, `OrdersModule`, `NotificationsModule`, `SupportModule`, `AdminModule`, `AiModule`, `HealthModule`) with Prisma ORM (`postgresql`), JWT + `@Roles(...)` RBAC, atomic stock/order transactions, pickup OTP brute-force cooldown & rate limiting, shop ownership governance, Swagger OpenAPI (`/api/docs` disabled by default outside dev/test), and backend-only `@google/genai` smart search.
 
 ---
 
@@ -79,23 +79,23 @@ QuickPick/
 
 - **Secrets isolation:** `DATABASE_URL`, `JWT_SECRET`, and `GEMINI_API_KEY` live exclusively in `apps/api/.env` (never in `apps/web`, `apps/mobile`, or `apps/merchant-mobile`).
 - **Template files only:** Only `.env.example` files are tracked in Git (`apps/api/.env.example`, `apps/web/.env.example`, `apps/mobile/.env.example`, `apps/merchant-mobile/.env.example`).
-- **Fail-fast production JWT secret:** In `NODE_ENV=production`, the API refuses to start if `JWT_SECRET` is missing, shorter than 16 characters, or set to a default placeholder.
-- **Unverified pickup code privacy:** Merchant order endpoints mask customer `pickupCode` as `••••••` until `PICKED_UP` is completed via counter verification.
-- **Pay-at-Pickup model:** Quick Pick currently settles payment in-store at pickup (`totalMinor` tracks reservation totals; no online payment gateway is integrated yet).
+- **Fail-fast production security config:** Outside explicit `NODE_ENV=development` or `NODE_ENV=test` (including unset `NODE_ENV`), the API refuses to start if `JWT_SECRET` is missing, shorter than 32 characters, or set to a default placeholder, requires explicit HTTPS `CORS_ORIGINS`, disables Swagger by default (`ENABLE_SWAGGER`), and blocks dev seeding.
+- **Unverified pickup code privacy:** Customers see their 6-digit `pickupCode` starting at `CONFIRMED` through `PICKED_UP`; Merchant and Admin endpoints mask `pickupCode` as `••••••` until counter verification (`PICKED_UP`) completes.
+- **Pay-at-Pickup & Demo UPI model:** Quick Pick supports `CASH_AT_SHOP` (Pay at Pickup) and `UPI_DEMO` (portfolio simulation only; no real money transfers or external payment gateways).
 
 ---
 
-## Local Prerequisites & Setup (Windows)
+## Local Prerequisites & Setup
 
 ### Verified Local Tooling
-- **Node.js:** `v24.21.0`
-- **npm:** `11.19.0` (use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` wrappers)
-- **PostgreSQL:** `17.11` (e.g. `C:\Program Files\PostgreSQL\17`)
+- **Node.js:** `>= 20.x` (verified on `v24.21.0`)
+- **npm:** `>= 10.x` (`11.19.0`; use `npm.cmd` / `npx.cmd` in Windows PowerShell if execution policy blocks `.ps1` wrappers)
+- **PostgreSQL:** `17.x` (local host PostgreSQL server with `psql` on `PATH`)
 
 ### 1. Database Creation (Once PostgreSQL Service is Running)
 ```powershell
 $env:PGCLIENTENCODING = "UTF8"
-& "C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -c "CREATE DATABASE quickpick ENCODING 'UTF8';"
+psql -U postgres -c "CREATE DATABASE quickpick ENCODING 'UTF8';"
 ```
 
 ### 2. Configure Environment Files
@@ -123,7 +123,7 @@ npm.cmd --workspace=apps/api run prisma:seed
 | `apps/api` | `PORT`, `NODE_ENV`, `CORS_ORIGINS` | API HTTP port (`4000`), environment mode, and allowed browser origins |
 | `apps/api` | `TRUST_PROXY`, `ENABLE_SWAGGER` | Reverse-proxy hop count (`0` local) and Swagger UI opt-in |
 | `apps/api` | `DATABASE_URL` | PostgreSQL connection string (`quickpick` database) |
-| `apps/api` | `JWT_SECRET`, `JWT_EXPIRES_IN` | HS256 signing secret (>= 16 chars enforced outside dev/test) and TTL |
+| `apps/api` | `JWT_SECRET`, `JWT_EXPIRES_IN` | HS256 signing secret (>= 32 chars enforced outside dev/test) and TTL |
 | `apps/api` | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_TIMEOUT_MS` | Backend-only Gemini API key, model (`gemini-3.5-flash-lite`), and timeout |
 | `apps/api` | `RATE_LIMIT_MAX`, `RATE_LIMIT_AUTH_MAX`, `RATE_LIMIT_WINDOW_MS` | Sliding-window limits for AI/API and auth/pickup endpoints |
 | `apps/web` | `NEXT_PUBLIC_API_URL` | Public NestJS API base URL (`http://localhost:4000/api`) |
@@ -133,13 +133,15 @@ npm.cmd --workspace=apps/api run prisma:seed
 ### 5. Run Applications
 ```powershell
 # Backend API (http://localhost:4000/api, Swagger: http://localhost:4000/api/docs)
-npm.cmd --workspace=apps/api run start:dev
+npm.cmd run dev:api
 
-# Web App: Customer (/), Merchant (/merchant), Admin (/admin) at http://localhost:3000
-npm.cmd --workspace=apps/web run dev
+# Independent Web Portals (or consolidated on a single Next.js dev server)
+npm.cmd run dev:web       # Customer Web: http://localhost:3000
+npm.cmd run dev:merchant  # Merchant Web: http://localhost:3001
+npm.cmd run dev:admin     # Admin Web:    http://localhost:3002
 
 # Customer Mobile App (Expo on port 8081)
-npm.cmd --workspace=apps/mobile run start
+npm.cmd run dev:mobile
 
 # Merchant Mobile App (Expo on port 8082 if running concurrently)
 npx.cmd --prefix apps/merchant-mobile expo start --port 8082
@@ -183,19 +185,25 @@ npx.cmd --prefix apps/merchant-mobile expo export --platform web --output-dir di
 
 ## Demo & Portfolio Limitations
 
-1. **Pay-at-Pickup Only**: Quick Pick tracks reservation totals (`totalMinor`) for in-store settlement; no online card/UPI payment gateway or courier delivery dispatch is included in this MVP freeze.
+1. **Pay-at-Pickup & Simulated UPI Only**: Quick Pick supports Pay at Pickup (`CASH_AT_SHOP`) and explicitly labeled `UPI_DEMO` portfolio payment simulation; no real card/UPI payment gateway or courier dispatch is included.
 2. **Soft-Disable Product Policy (Historical Order Integrity)**: Merchants add, edit, restock, and toggle availability (`Enable` / `Disable` via `PATCH /api/products/:id`) rather than hard-deleting products (`DELETE /api/products/:id` is intentionally omitted). Because `OrderItem.productId` enforces `onDelete: Restrict` in PostgreSQL (`apps/api/prisma/schema.prisma`), soft-disabling hides discontinued items from customer storefronts while keeping all past order line items, receipts, and sales analytics intact.
-3. **Physical Hardware QA**: Automated verification ran across unit Jest suites, live PostgreSQL integration tests, Expo Web Playwright specs, and Android `--no-bytecode` bundle exports; live physical Android testing over ADB/Expo Go remains pending an attached phone.
-4. **Seeded Inventory Scope**: Initial city data seeds 5 Indian cities, 6 shops, and 17 products; searching unlisted cities or unavailable bundles triggers honest clarification prompts rather than fabricated results.
-5. **Windows Bytecode Export Note**: Windows Smart App Control can block local unsigned `hermesc.exe` bytecode spawning; use EAS Build (or Linux/macOS runners) for production `.aab`/`.apk` compilation, and switch in-memory rate limiting to Redis before multi-replica horizontal backend scaling.
+3. **Physical Hardware QA**: Automated verification covers backend/mobile Jest unit suites, Web Playwright suites, and bundle exports; physical Android device QA over Expo Go or EAS `.apk` builds should be verified on target hardware before public distribution.
+4. **Seeded Inventory Scope**: The development seed (`apps/api/prisma/seed.ts` + `vizianagaram-merchants.ts`) provides 6 Indian cities, 18 shops, and 85 products; searching unlisted cities or unavailable bundles triggers honest clarification prompts rather than fabricated results.
+5. **Windows Bytecode Export Note**: Windows Smart App Control can block local unsigned `hermesc.exe` bytecode spawning; use EAS Build (`npm.cmd --workspace=apps/mobile run build:android:preview` and `npm.cmd --workspace=apps/merchant-mobile run build:android:preview`) or Linux/macOS runners for production `.aab`/`.apk` compilation, and switch in-memory rate limiting to Redis before multi-replica horizontal backend scaling.
 
 ---
 
 ## Production Deployment Prerequisites
 
 Before deploying outside local development:
-1. Run `npm.cmd --workspace=apps/api run prisma:deploy` against the target PostgreSQL instance.
-2. Set `NODE_ENV=production` and a high-entropy `JWT_SECRET` (>= 32 random chars) plus production `DATABASE_URL`, `CORS_ORIGINS`, and optional `GEMINI_API_KEY`.
+1. Run `npm.cmd --workspace=apps/api exec -- prisma migrate deploy` against the target PostgreSQL instance, and provision the initial administrator via `npm.cmd --workspace=apps/api run prisma:bootstrap-admin`.
+2. Set `NODE_ENV=production`, `JWT_SECRET` (>= 32 random chars), `DATABASE_URL`, explicit HTTPS `CORS_ORIGINS`, `TRUST_PROXY=1` (or exact proxy hop count), and optional `GEMINI_API_KEY`.
 3. Terminate TLS/HTTPS at a reverse proxy or managed platform ingress.
-4. For multi-instance horizontal backend scaling, move the in-memory sliding-window rate limiter (`apps/api/src/common/middleware/rate-limit.middleware.ts`) to shared Redis storage.
-5. For Android/iOS native releases, build with EAS Build or native macOS/Linux CI toolchains (Windows hosts with restrictive Smart App Control policies can block unsigned `hermesc.exe` bytecode spawning locally).
+4. For multi-instance horizontal backend scaling, move the in-memory sliding-window rate limiter (`apps/api/src/common/middleware/rate-limit.middleware.ts`) and pickup attempt cooldown map to shared Redis storage.
+5. For Android/iOS native releases, build with EAS Build or native macOS/Linux CI toolchains (external HTTPS `EXPO_PUBLIC_API_URL` is enforced on non-dev release builds).
+
+---
+
+## License
+
+For portfolio review and evaluation. Replace with an OSI license file (such as MIT) before accepting external open-source contributions.

@@ -1,7 +1,7 @@
 # Quick Pick — Project Architecture
 
-> **Status:** MVP Implemented & Verified (QP-02 through QP-10)
-> **Project Root:** `C:\Projects\QuickPick`
+> **Status:** MVP Implemented & Hardened (QP-02 through Security Hardening)
+> **Project Root:** `.` (monorepo workspace root)
 > **Architecture Style:** Monorepo (`apps/api`, `apps/web`, `apps/mobile`, `apps/merchant-mobile`) + NestJS Modular Monolith + PostgreSQL (Prisma)
 
 ---
@@ -52,11 +52,12 @@ QuickPick/
 │   │   │   ├── config/             # Typed env validation & configuration
 │   │   │   ├── database/           # PrismaService & lifecycle hooks
 │   │   │   └── modules/
-│   │   │       ├── auth/           # Registration, login, JWT/refresh, role guards
-│   │   │       ├── users/          # User profiles & role assignments
+│   │   │       ├── auth/           # Registration, login, JWT/refresh, role guards, Demo OTP (dev)
 │   │   │       ├── shops/          # Shop CRUD, geospatial discovery, operating hours
 │   │   │       ├── catalog/        # Categories, products, stock status, pricing
 │   │   │       ├── orders/         # Pre-order creation, state machine, pickup verification
+│   │   │       ├── notifications/  # Customer/merchant notifications and activity logs
+│   │   │       ├── support/        # Customer/merchant support tickets and admin triage
 │   │   │       ├── admin/          # Shop approval, merchant verification, platform stats
 │   │   │       ├── ai/             # Backend-only Gemini API integration
 │   │   │       └── health/         # Readiness & DB connectivity endpoints

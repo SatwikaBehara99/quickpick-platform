@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   Optional,
@@ -33,8 +35,21 @@ import { SimulatePaymentDto } from './dto/simulate-payment.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { VerifyPickupDto } from './dto/verify-pickup.dto';
 
+const MAX_ORDER_TOTAL_MINOR = 2_000_000_000;
+const MAX_PICKUP_FAILED_ATTEMPTS = 5;
+const PICKUP_COOLDOWN_MS = 5 * 60 * 1000;
+const MAX_PICKUP_COOLDOWN_ENTRIES = 5000;
+
+interface PickupAttemptState {
+  failures: number;
+  lockedUntil: number;
+  lastSeen: number;
+}
+
 @Injectable()
 export class OrdersService {
+  private readonly pickupAttemptMap = new Map<string, PickupAttemptState>();
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly notifications?: NotificationsService,
@@ -187,6 +202,14 @@ export class OrdersService {
         }
 
         totalMinor += product.priceMinor * requestedQty;
+        if (
+          !Number.isSafeInteger(totalMinor) ||
+          totalMinor > MAX_ORDER_TOTAL_MINOR
+        ) {
+          throw new BadRequestException(
+            'Order total exceeds maximum allowed reservation limit.',
+          );
+        }
         orderItemsData.push({
           productId: product.id,
           productNameSnapshot: product.name,
@@ -283,7 +306,10 @@ export class OrdersService {
     });
 
     return this.toOrderSummary(createdOrder, {
-      maskPickupCode: this.shouldMaskPickupCode(createdOrder.status as OrderStatus),
+      maskPickupCode: this.shouldMaskPickupCode(
+        createdOrder.status as OrderStatus,
+        UserRole.CUSTOMER,
+      ),
     });
   }
 
@@ -301,14 +327,15 @@ export class OrdersService {
         items: true,
       },
       orderBy: { createdAt: 'desc' },
+      take: 200,
     });
 
     return orders.map((o) =>
       this.toOrderSummary(o, {
-        maskPickupCode:
-          o.status === OrderStatus.PENDING ||
-          o.status === OrderStatus.CANCELLED ||
-          o.status === OrderStatus.REJECTED,
+        maskPickupCode: this.shouldMaskPickupCode(
+          o.status as OrderStatus,
+          UserRole.CUSTOMER,
+        ),
       }),
     );
   }
@@ -318,8 +345,9 @@ export class OrdersService {
     status?: OrderStatus,
     shopId?: string,
   ): Promise<OrderSummary[]> {
+    await this.assertMerchantHasApprovedShop(merchantId);
     if (shopId) {
-      await this.assertMerchantOwnsShop(merchantId, shopId);
+      await this.assertMerchantOwnsShop(merchantId, shopId, true);
     }
 
     const where: Record<string, unknown> = {
@@ -352,14 +380,15 @@ export class OrdersService {
         items: true,
       },
       orderBy: { createdAt: 'desc' },
+      take: 200,
     });
 
     return orders.map((o) =>
       this.toOrderSummary(o, {
-        maskPickupCode:
-          o.status === OrderStatus.PENDING ||
-          o.status === OrderStatus.CANCELLED ||
-          o.status === OrderStatus.REJECTED,
+        maskPickupCode: this.shouldMaskPickupCode(
+          o.status as OrderStatus,
+          UserRole.MERCHANT,
+        ),
       }),
     );
   }
@@ -368,8 +397,9 @@ export class OrdersService {
     merchantId: string,
     shopId?: string,
   ): Promise<MerchantDashboardSummary> {
+    await this.assertMerchantHasApprovedShop(merchantId);
     if (shopId) {
-      await this.assertMerchantOwnsShop(merchantId, shopId);
+      await this.assertMerchantOwnsShop(merchantId, shopId, true);
     }
 
     const where: Record<string, unknown> = {
@@ -379,71 +409,73 @@ export class OrdersService {
       where.shopId = shopId;
     }
 
-    const orders = await this.prisma.order.findMany({
-      where,
-      select: {
-        status: true,
-        totalMinor: true,
-        createdAt: true,
-      },
-    });
-
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
+    const [statusGroups, todayTotalAgg, todayValidSalesAgg] = await Promise.all([
+      this.prisma.order.groupBy({
+        by: ['status'],
+        where,
+        _count: { _all: true },
+      }),
+      this.prisma.order.aggregate({
+        where: { ...where, createdAt: { gte: startOfToday } },
+        _count: { _all: true },
+      }),
+      this.prisma.order.aggregate({
+        where: {
+          ...where,
+          createdAt: { gte: startOfToday },
+          status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REJECTED] },
+        },
+        _sum: { totalMinor: true },
+      }),
+    ]);
+
+    let totalOrders = 0;
     let pendingOrders = 0;
     let confirmedOrders = 0;
     let preparingOrders = 0;
     let readyForPickupOrders = 0;
     let completedOrders = 0;
     let cancelledOrRejectedOrders = 0;
-    let todayOrdersCount = 0;
-    let todaySalesMinor = 0;
 
-    for (const order of orders) {
-      switch (order.status) {
+    for (const group of statusGroups) {
+      const count = group._count._all;
+      totalOrders += count;
+      switch (group.status) {
         case OrderStatus.PENDING:
-          pendingOrders++;
+          pendingOrders = count;
           break;
         case OrderStatus.CONFIRMED:
-          confirmedOrders++;
+          confirmedOrders = count;
           break;
         case OrderStatus.PREPARING:
-          preparingOrders++;
+          preparingOrders = count;
           break;
         case OrderStatus.READY_FOR_PICKUP:
-          readyForPickupOrders++;
+          readyForPickupOrders = count;
           break;
         case OrderStatus.PICKED_UP:
-          completedOrders++;
+          completedOrders = count;
           break;
         case OrderStatus.CANCELLED:
         case OrderStatus.REJECTED:
-          cancelledOrRejectedOrders++;
+          cancelledOrRejectedOrders += count;
           break;
-      }
-
-      if (order.createdAt >= startOfToday) {
-        todayOrdersCount++;
-        if (
-          order.status !== OrderStatus.CANCELLED &&
-          order.status !== OrderStatus.REJECTED
-        ) {
-          todaySalesMinor += order.totalMinor;
-        }
       }
     }
 
     return {
-      totalOrders: orders.length,
+      totalOrders,
       pendingOrders,
       confirmedOrders,
       preparingOrders,
       readyForPickupOrders,
       completedOrders,
       cancelledOrRejectedOrders,
-      todayOrdersCount,
-      todaySalesMinor,
+      todayOrdersCount: todayTotalAgg._count._all,
+      todaySalesMinor: todayValidSalesAgg._sum.totalMinor ?? 0,
     };
   }
 
@@ -451,9 +483,13 @@ export class OrdersService {
     merchantId: string,
     dto: VerifyPickupDto,
   ): Promise<OrderSummary> {
+    await this.assertMerchantHasApprovedShop(merchantId);
     if (dto.shopId) {
-      await this.assertMerchantOwnsShop(merchantId, dto.shopId);
+      await this.assertMerchantOwnsShop(merchantId, dto.shopId, true);
     }
+
+    const attemptKey = `verify:${merchantId}:${dto.shopId ?? '*'}`;
+    this.assertPickupVerificationAllowed(attemptKey);
 
     const code = dto.pickupCode.trim();
     const where: Record<string, unknown> = {
@@ -471,6 +507,7 @@ export class OrdersService {
     });
 
     if (matchingOrders.length === 0) {
+      this.recordFailedPickupAttempt(attemptKey);
       throw new NotFoundException(
         'No order found matching this 6-digit pickup verification code.',
       );
@@ -487,10 +524,13 @@ export class OrdersService {
       );
     }
 
-    return this.updateOrderStatus(readyOrder.id, merchantId, {
+    const completed = await this.updateOrderStatus(readyOrder.id, merchantId, {
       status: OrderStatus.PICKED_UP,
       pickupCode: code,
     });
+    this.clearPickupAttempts(attemptKey);
+    this.clearPickupAttempts(`verify:${merchantId}:*`);
+    return completed;
   }
 
   async getOrderById(
@@ -531,9 +571,16 @@ export class OrdersService {
       throw new ForbiddenException('You do not have access to this order.');
     }
 
-    const maskPickupCode =
-      !isAdmin &&
-      this.shouldMaskPickupCode(order.status as OrderStatus);
+    const actorRole = isOwnerCustomer
+      ? UserRole.CUSTOMER
+      : isShopOwner
+        ? UserRole.MERCHANT
+        : UserRole.ADMIN;
+
+    const maskPickupCode = this.shouldMaskPickupCode(
+      order.status as OrderStatus,
+      actorRole,
+    );
 
     return this.toOrderSummary(order, { maskPickupCode });
   }
@@ -543,6 +590,10 @@ export class OrdersService {
     merchantId: string,
     dto: UpdateOrderStatusDto,
   ): Promise<OrderSummary> {
+    if (dto.status === OrderStatus.PICKED_UP) {
+      this.assertPickupVerificationAllowed(`order:${orderId}`);
+    }
+
     const updated = await this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({
         where: { id: orderId },
@@ -554,6 +605,11 @@ export class OrdersService {
               address: true,
               pickupInstructions: true,
               status: true,
+              owner: {
+                select: {
+                  isActive: true,
+                },
+              },
             },
           },
           items: true,
@@ -566,12 +622,15 @@ export class OrdersService {
       if (order.shop.ownerId !== merchantId) {
         throw new ForbiddenException('You do not own this order’s shop.');
       }
-      if (
-        (order.shop as { status?: string }).status === ShopStatus.PENDING_APPROVAL ||
-        (order.shop as { status?: string }).status === ShopStatus.REJECTED
-      ) {
+      const shopStatus = (order.shop as { status?: string }).status;
+      if (shopStatus && shopStatus !== ShopStatus.APPROVED) {
         throw new ForbiddenException(
-          'Shop must be approved before performing order fulfillment actions.',
+          'Shop must be approved and not suspended before performing order fulfillment actions.',
+        );
+      }
+      if ((order.shop as { owner?: { isActive?: boolean } }).owner?.isActive === false) {
+        throw new ForbiddenException(
+          'Shop owner account is currently suspended.',
         );
       }
 
@@ -584,10 +643,12 @@ export class OrdersService {
 
       if (dto.status === OrderStatus.PICKED_UP) {
         if (!dto.pickupCode || dto.pickupCode.trim() !== order.pickupCode) {
+          this.recordFailedPickupAttempt(`order:${orderId}`);
           throw new BadRequestException(
             'Valid pickup verification code is required to complete pickup.',
           );
         }
+        this.clearPickupAttempts(`order:${orderId}`);
       }
 
       const updateData: Record<string, unknown> = { status: dto.status };
@@ -605,6 +666,7 @@ export class OrdersService {
         updateData.pickupCode = await this.generateUniquePickupCode(
           tx,
           order.shopId,
+          order.shop.ownerId,
         );
         updateData.requiresCustomerConfirmation = false;
         updateData.scheduleStatus = ScheduleNegotiationStatus.CONFIRMED;
@@ -710,7 +772,10 @@ export class OrdersService {
     });
 
     return this.toOrderSummary(updated, {
-      maskPickupCode: this.shouldMaskPickupCode(updated.status as OrderStatus),
+      maskPickupCode: this.shouldMaskPickupCode(
+        updated.status as OrderStatus,
+        UserRole.MERCHANT,
+      ),
     });
   }
 
@@ -749,10 +814,16 @@ export class OrdersService {
       }
       if (
         order.status === OrderStatus.CANCELLED ||
-        order.status === OrderStatus.REJECTED
+        order.status === OrderStatus.REJECTED ||
+        order.status === OrderStatus.PICKED_UP
       ) {
         throw new BadRequestException(
-          'Cannot simulate payment for a cancelled or rejected order.',
+          'Cannot simulate payment for a cancelled, rejected, or completed order.',
+        );
+      }
+      if (order.paymentStatus === PaymentStatus.DEMO_PAID) {
+        throw new BadRequestException(
+          'Simulated UPI payment is already completed for this order.',
         );
       }
 
@@ -794,7 +865,10 @@ export class OrdersService {
     });
 
     return this.toOrderSummary(updated, {
-      maskPickupCode: this.shouldMaskPickupCode(updated.status as OrderStatus),
+      maskPickupCode: this.shouldMaskPickupCode(
+        updated.status as OrderStatus,
+        UserRole.CUSTOMER,
+      ),
     });
   }
 
@@ -895,16 +969,80 @@ export class OrdersService {
     });
 
     return this.toOrderSummary(cancelled, {
-      maskPickupCode: this.shouldMaskPickupCode(cancelled.status as OrderStatus),
+      maskPickupCode: this.shouldMaskPickupCode(
+        cancelled.status as OrderStatus,
+        UserRole.CUSTOMER,
+      ),
     });
   }
 
-  private shouldMaskPickupCode(status: OrderStatus): boolean {
-    return (
-      status === OrderStatus.PENDING ||
-      status === OrderStatus.CANCELLED ||
-      status === OrderStatus.REJECTED
-    );
+  /**
+   * Role-aware OTP masking policy:
+   * - Customers see their own code once an order is CONFIRMED / PREPARING / READY_FOR_PICKUP / PICKED_UP.
+   * - Merchants and Admins NEVER receive plaintext unverified customer OTPs prior to PICKED_UP completion.
+   */
+  private shouldMaskPickupCode(status: OrderStatus, actorRole: UserRole): boolean {
+    if (actorRole === UserRole.CUSTOMER) {
+      return (
+        status === OrderStatus.PENDING ||
+        status === OrderStatus.CANCELLED ||
+        status === OrderStatus.REJECTED
+      );
+    }
+
+    return status !== OrderStatus.PICKED_UP;
+  }
+
+  private assertPickupVerificationAllowed(key: string): void {
+    const now = Date.now();
+    const entry = this.pickupAttemptMap.get(key);
+    if (!entry) return;
+
+    if (entry.lockedUntil > now) {
+      const remainingSec = Math.max(1, Math.ceil((entry.lockedUntil - now) / 1000));
+      throw new HttpException(
+        `Too many invalid pickup verification attempts. Try again in ${remainingSec} seconds.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    if (entry.lockedUntil > 0 && entry.lockedUntil <= now) {
+      this.pickupAttemptMap.delete(key);
+    }
+  }
+
+  private recordFailedPickupAttempt(key: string): void {
+    const now = Date.now();
+    const current = this.pickupAttemptMap.get(key);
+    const activeFailures =
+      current && now - current.lastSeen < PICKUP_COOLDOWN_MS ? current.failures : 0;
+    const nextFailures = activeFailures + 1;
+    const lockedUntil =
+      nextFailures >= MAX_PICKUP_FAILED_ATTEMPTS ? now + PICKUP_COOLDOWN_MS : 0;
+
+    this.pickupAttemptMap.delete(key);
+    this.pickupAttemptMap.set(key, {
+      failures: nextFailures,
+      lockedUntil,
+      lastSeen: now,
+    });
+
+    if (this.pickupAttemptMap.size > MAX_PICKUP_COOLDOWN_ENTRIES) {
+      for (const [k, v] of this.pickupAttemptMap.entries()) {
+        if (now - v.lastSeen >= PICKUP_COOLDOWN_MS) {
+          this.pickupAttemptMap.delete(k);
+        }
+      }
+      while (this.pickupAttemptMap.size > MAX_PICKUP_COOLDOWN_ENTRIES) {
+        const oldest = this.pickupAttemptMap.keys().next().value;
+        if (!oldest) break;
+        this.pickupAttemptMap.delete(oldest);
+      }
+    }
+  }
+
+  private clearPickupAttempts(key: string): void {
+    this.pickupAttemptMap.delete(key);
   }
 
   private async restoreOrderStock(
@@ -922,13 +1060,28 @@ export class OrdersService {
     }
   }
 
+  private async assertMerchantHasApprovedShop(merchantId: string): Promise<void> {
+    const approvedCount = await this.prisma.shop.count({
+      where: {
+        ownerId: merchantId,
+        status: ShopStatus.APPROVED,
+      },
+    });
+    if (approvedCount === 0) {
+      throw new ForbiddenException(
+        'Your merchant shop application is pending administrator approval (or paused). Operational features unlock once approved.',
+      );
+    }
+  }
+
   private async assertMerchantOwnsShop(
     merchantId: string,
     shopId: string,
+    requireApproved = false,
   ): Promise<void> {
     const shop = await this.prisma.shop.findUnique({
       where: { id: shopId },
-      select: { ownerId: true },
+      select: { ownerId: true, status: true },
     });
     if (!shop) {
       throw new NotFoundException('Shop not found.');
@@ -936,17 +1089,23 @@ export class OrdersService {
     if (shop.ownerId !== merchantId) {
       throw new ForbiddenException('You do not own this shop.');
     }
+    if (requireApproved && shop.status !== ShopStatus.APPROVED) {
+      throw new ForbiddenException(
+        'Shop must be approved by an administrator before performing order operations.',
+      );
+    }
   }
 
   private async generateUniquePickupCode(
     tx: Pick<PrismaService, 'order'>,
     shopId: string,
+    ownerId?: string,
   ): Promise<string> {
     for (let attempt = 0; attempt < 10; attempt++) {
-      const code = String(randomInt(100000, 999999));
+      const code = String(randomInt(100000, 1000000));
       const existing = await tx.order.findFirst({
         where: {
-          shopId,
+          ...(ownerId ? { shop: { ownerId } } : { shopId }),
           pickupCode: code,
           status: {
             in: [
@@ -963,7 +1122,7 @@ export class OrdersService {
         return code;
       }
     }
-    return String(randomInt(100000, 999999));
+    return String(randomInt(100000, 1000000));
   }
 
   private async generateUniqueOrderNumber(

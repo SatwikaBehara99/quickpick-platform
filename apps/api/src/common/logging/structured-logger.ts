@@ -3,6 +3,10 @@ import { LoggerService } from '@nestjs/common';
 const REDACTED_KEYS = new Set([
   'password',
   'passwordhash',
+  'codehash',
+  'otp',
+  'demootp',
+  'pickupcode',
   'accesstoken',
   'token',
   'authorization',

@@ -36,10 +36,12 @@ export function MerchantOrderCard({
   const canReject = canTransitionOrderStatus(order.status, OrderStatus.REJECTED);
   const canPrepare = canTransitionOrderStatus(order.status, OrderStatus.PREPARING);
   const canReady = canTransitionOrderStatus(order.status, OrderStatus.READY_FOR_PICKUP);
-  const otpVisible =
-    order.status !== OrderStatus.PENDING &&
-    order.status !== OrderStatus.CANCELLED &&
-    order.status !== OrderStatus.REJECTED;
+  const showOtpBox =
+    order.status === OrderStatus.CONFIRMED ||
+    order.status === OrderStatus.PREPARING ||
+    order.status === OrderStatus.READY_FOR_PICKUP ||
+    order.status === OrderStatus.PICKED_UP;
+  const otpVerified = order.status === OrderStatus.PICKED_UP;
 
   return (
     <MerchantCard testID={`merchant-order-card-${order.orderNumber}`} style={styles.card}>
@@ -141,7 +143,7 @@ export function MerchantOrderCard({
           </View>
         ) : null}
 
-        {otpVisible && (
+        {showOtpBox && (
           <View
             style={[
               styles.metaBox,
@@ -155,7 +157,7 @@ export function MerchantOrderCard({
             ]}
           >
             <Text style={{ fontSize: 11, fontWeight: '700', color: colors.brandSoftFg }}>
-              PICKUP OTP
+              {otpVerified ? 'VERIFIED PICKUP OTP' : 'CUSTOMER HOLDS OTP'}
             </Text>
             <Text
               numberOfLines={1}
@@ -168,7 +170,7 @@ export function MerchantOrderCard({
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {order.pickupCode}
+              {otpVerified ? order.pickupCode : '••••••'}
             </Text>
           </View>
         )}

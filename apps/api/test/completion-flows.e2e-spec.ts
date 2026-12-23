@@ -402,14 +402,13 @@ describe('Quick Pick Final Completion Flows (e2e)', () => {
       .send({ status: OrderStatus.REJECTED, rejectionReason: '  ' })
       .expect(400);
 
-    // 8. Merchant directly accepts in one step -> sees customer phone & newly generated pickup OTP
+    // 8. Merchant directly accepts in one step -> sees customer phone & masked OTP while customer sees plaintext OTP
     const confirmRes = await request(app.getHttpServer())
       .patch(`/api/orders/${orderId}/status`)
       .set('Authorization', `Bearer ${merchantToken}`)
       .send({ status: OrderStatus.CONFIRMED })
       .expect(200);
-    const confirmedPickupCode = confirmRes.body.pickupCode as string;
-    expect(confirmedPickupCode).toMatch(/^\d{6}$/);
+    expect(confirmRes.body.pickupCode).toBe('••••••');
     expect(confirmRes.body.customerPhone).toBe('+919876543210');
 
     // Customer sees "Your order has been accepted" notification & visible pickup OTP
@@ -428,7 +427,8 @@ describe('Quick Pick Final Completion Flows (e2e)', () => {
       .get(`/api/orders/${orderId}`)
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(200);
-    expect(custConfirmedRes.body.pickupCode).toBe(confirmedPickupCode);
+    const confirmedPickupCode = custConfirmedRes.body.pickupCode as string;
+    expect(confirmedPickupCode).toMatch(/^\d{6}$/);
 
     await request(app.getHttpServer())
       .patch(`/api/orders/${orderId}/status`)
@@ -566,14 +566,49 @@ describe('Quick Pick Final Completion Flows (e2e)', () => {
     const pendingShopId = merchShops.body[0].id as string;
     expect(merchShops.body[0].status).toBe('PENDING_APPROVAL');
 
-    // Pending shop cannot toggle open before Admin approval
+    // Pending shop cannot toggle open, manage products, create extra shops, or read orders before Admin approval
     await request(app.getHttpServer())
       .patch(`/api/shops/${pendingShopId}/open`)
       .set('Authorization', `Bearer ${merchToken}`)
       .send({ isOpen: true })
       .expect(403);
 
-    // Admin approves -> Merchant receives notification & can open shop
+    await request(app.getHttpServer())
+      .get('/api/orders/merchant/summary')
+      .set('Authorization', `Bearer ${merchToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get('/api/orders/merchant')
+      .set('Authorization', `Bearer ${merchToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post(`/api/shops/${pendingShopId}/products`)
+      .set('Authorization', `Bearer ${merchToken}`)
+      .send({
+        name: 'Pending Block Test Item',
+        category: 'Grocery',
+        priceMinor: 5000,
+        stockCount: 5,
+      })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/shops')
+      .set('Authorization', `Bearer ${merchToken}`)
+      .send({
+        cityId: 'vizianagaram',
+        name: `Second Store ${unique}`,
+        neighborhood: 'Fort Junction',
+        category: 'Grocery',
+        address: '12 Main Road, Vizianagaram',
+        latitude: 18.1067,
+        longitude: 83.3956,
+      })
+      .expect(403);
+
+    // Admin approves -> Merchant receives notification & operational APIs unlock cleanly
     const adminLogin = await request(app.getHttpServer())
       .post('/api/auth/login')
       .send({ email: 'admin@quickpick.local', password: 'QuickPick@2026' })
@@ -584,6 +619,11 @@ describe('Quick Pick Final Completion Flows (e2e)', () => {
       .patch(`/api/admin/shops/${pendingShopId}/status`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ status: 'APPROVED' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get('/api/orders/merchant/summary')
+      .set('Authorization', `Bearer ${merchToken}`)
       .expect(200);
 
     await request(app.getHttpServer())

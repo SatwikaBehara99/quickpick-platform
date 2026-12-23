@@ -156,6 +156,11 @@ export function parseNaturalLanguageQuery(rawQuery: string): StructuredSearchInt
       'hyderabad',
       'pune',
       'delhi',
+      'vizianagaram',
+      'fort road',
+      'dasannapet',
+      'kothapeta',
+      'cantonment',
     ];
     const matchedPlace = knownPlaces.find((p) => normalized.includes(p));
     if (matchedPlace) {

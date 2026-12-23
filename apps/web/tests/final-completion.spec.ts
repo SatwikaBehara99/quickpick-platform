@@ -210,13 +210,10 @@ test.describe('Quick Pick Simplified Order Flow, Profile & UX E2E', () => {
       'Out of mirchi stock for this window',
     );
 
-    // Accept first order directly in 1 click -> OTP immediately generated & visible to merchant
+    // Accept first order directly in 1 click -> OTP masked from merchant until verified at counter
     await page.getByTestId(`accept-order-${orderNumber}`).click();
     await expect(page.getByTestId(`prepare-order-${orderNumber}`)).toBeVisible();
-    const acceptedOtp = (
-      await page.getByTestId(`merchant-pickup-code-${orderNumber}`).innerText()
-    ).trim();
-    expect(acceptedOtp).toMatch(/^\d{6}$/);
+    await expect(page.getByTestId(`merchant-pickup-code-${orderNumber}`)).toContainText('••••••');
 
     // 6. Customer signs in -> checks My Orders (OTP directly visible + Copy button + rejected reason) -> Notifications outside-click & Escape -> Profile page save
     await page.getByTestId('header-signout-btn').click();
@@ -227,6 +224,10 @@ test.describe('Quick Pick Simplified Order Flow, Profile & UX E2E', () => {
     await page.getByTestId('auth-submit-btn').click();
 
     await expect(page.getByTestId(`customer-order-otp-${orderNumber}`)).toBeVisible();
+    const acceptedOtp = (
+      await page.getByTestId(`customer-order-otp-${orderNumber}`).innerText()
+    ).trim();
+    expect(acceptedOtp).toMatch(/^\d{6}$/);
     await expect(page.getByTestId(`customer-order-rejected-${secondOrder.orderNumber}`)).toContainText(
       'Out of mirchi stock for this window',
     );

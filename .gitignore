@@ -179,3 +179,4 @@ vite.config.ts.timestamp-*
 # Portal Next.js build dirs & local untracked dev credential reports
 apps/web/.next-*
 .quickpick-dev-credentials.local.json
+.quickpick-*-credentials.local.json

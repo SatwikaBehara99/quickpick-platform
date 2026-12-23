@@ -31,9 +31,12 @@ interface ShopProfileDialogProps {
 const SHOP_CATEGORY_CHOICES = [
   'Bakery',
   'Coffee',
+  'Food & Tiffins',
   'Produce',
   'Grocery',
+  'Sweets & Snacks',
   'Pharmacy',
+  'Stationery & Daily Needs',
   'Specialty',
 ];
 
