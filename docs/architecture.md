@@ -18,13 +18,13 @@ Instead of waiting in lines or calling shops to ask if an item is in stock, cust
 
 | Layer | Technology | Role |
 | :--- | :--- | :--- |
-| **Web Frontend** | Next.js 15 + TypeScript + Tailwind CSS | Unified web app with role-based areas for Customer, Merchant, and Admin |
-| **Customer Mobile** | React Native + Expo Router + TypeScript (`apps/mobile`) | Dedicated customer discovery, Gemini Smart Search, checkout, and pickup pass app |
-| **Merchant Mobile** | React Native + Expo Router + TypeScript (`apps/merchant-mobile`) | Dedicated partner order queue, 6-digit pickup verification, catalog CRUD, and store status app |
+| **Web Frontend** | Next.js 16 + TypeScript + Tailwind CSS | Unified web app with role-based areas for Customer, Merchant, and Admin |
+| **Customer Mobile** | React Native + Expo SDK 58 + Expo Router + TypeScript (`apps/mobile`) | Dedicated customer discovery, Gemini Smart Search, checkout, and pickup pass app |
+| **Merchant Mobile** | React Native + Expo SDK 58 + Expo Router + TypeScript (`apps/merchant-mobile`) | Dedicated partner order queue, 6-digit pickup verification, catalog CRUD, and store status app |
 | **Backend API** | NestJS + TypeScript | Modular Monolith REST API, auth, RBAC, business rules, and Gemini orchestration |
 | **Primary Database** | PostgreSQL (`17.x`) | Source of truth for users, shops, inventory, orders, pickup codes, and audit logs |
 | **ORM** | Prisma | Type-safe schema management, migrations, and query layer |
-| **AI Integration** | Google Gemini API (`@google/genai`) | Backend-only AI services (smart search intent, shop/item summaries, merchant catalog helpers) |
+| **AI Integration** | Google Gemini API (`@google/genai`) | Backend-only AI structured intent parsing (`POST /api/ai/smart-search`) |
 | **Location** | Device Geolocation API | Browser `navigator.geolocation` & `expo-location` for nearby shop discovery |
 | **Version Control** | Git + GitHub | Source control, branching, and PR workflow |
 
@@ -136,11 +136,9 @@ A **Modular Monolith** provides clear domain boundaries inside a single deployab
 5. **`admin`**
    - Lists pending shop applications, approves/suspends shops, and exposes basic operational metrics (total shops, orders by status).
 6. **`ai`**
-   - Encapsulates `@google/genai` SDK calls behind an internal NestJS service.
-   - MVP-scoped capabilities (backend-only):
-     - **Customer natural-language query parsing**: converts queries like *"fresh sourdough under 200 near me"* into structured filter parameters (`keyword`, `maxPrice`, `category`) used against PostgreSQL.
-     - **Merchant product description helper**: generates clean item descriptions/tags from a short item name & category when creating catalog entries.
-   - Graceful degradation: if `GEMINI_API_KEY` is missing or Gemini is rate-limited, search falls back cleanly to standard SQL text filtering without breaking core commerce flows.
+   - Encapsulates `@google/genai` SDK calls behind an internal NestJS service (`POST /api/ai/smart-search`).
+   - **Customer natural-language query parsing**: converts queries like *"fresh sourdough under 200 near me"* into structured filter parameters (`productQuery`, `keywords`, `requestedItems`, `quantity`, `radiusKm`, `pickupSlotId`) executed against approved PostgreSQL rows.
+   - Graceful degradation: if `GEMINI_API_KEY` is missing or Gemini is rate-limited, search falls back cleanly to deterministic NLP intent extraction without breaking core commerce flows.
 
 ---
 

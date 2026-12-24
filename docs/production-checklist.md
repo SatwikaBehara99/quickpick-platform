@@ -29,7 +29,7 @@ Use this sign-off checklist before routing real customer, merchant, or admin tra
 - [ ] Managed PostgreSQL provisioned in **AWS Mumbai (`ap-south-1`)** with automated backups / 7-day PITR enabled.
 - [ ] Named pre-deploy database snapshot/branch taken before running migrations.
 - [ ] Schema initialized strictly via `npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma`.
-- [ ] Confirmed `prisma/seed.ts` was **NOT** run in production (`seed.ts` blocks `NODE_ENV=production` execution; zero `'QuickPick@2026'` demo accounts or fake stores present).
+- [ ] Confirmed `prisma/seed.ts` was **NOT** run in production (`seed.ts` blocks `NODE_ENV=production` execution; zero default development seed accounts or fake stores present).
 - [ ] Real production `ADMIN` user provisioned via `npm --workspace=apps/api run prisma:bootstrap-admin`; Admin login & password hygiene verified.
 - [ ] Reference production `City` records inserted for target launch cities (`Bengaluru`, etc.).
 

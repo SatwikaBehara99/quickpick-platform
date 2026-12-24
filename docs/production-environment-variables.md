@@ -68,5 +68,5 @@ openssl rand -base64 48
 ## 5. Forbidden Misconfigurations
 1. **NEVER** set `NEXT_PUBLIC_GEMINI_API_KEY` or `EXPO_PUBLIC_GEMINI_API_KEY` — Gemini calls must flow solely through `POST /api/ai/smart-search`.
 2. **NEVER** expose `DATABASE_URL` or `JWT_SECRET` in `apps/web`, `apps/mobile`, or `apps/merchant-mobile`.
-3. **NEVER** reuse the local dev `JWT_SECRET`, `'local-dev-change-me'`, or seeded `'QuickPick@2026'` password in staging or production.
+3. **NEVER** reuse the local dev `JWT_SECRET`, `'local-dev-change-me'`, or the local development seed password in staging or production.
 4. **NEVER** point production mobile or web builds at `http://localhost:4000/api` or unencrypted `http://` LAN IPs.
