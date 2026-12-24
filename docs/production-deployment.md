@@ -9,10 +9,10 @@
 
 Quick Pick is a TypeScript monorepo (`npm` workspaces) with four deployable targets and two shared internal workspace packages:
 
-1. **Web Platform (`apps/web` — Next.js 15)**: Unified Customer storefront, Merchant dashboard (`/merchant`), and Admin console (`/admin`) hosted on an edge-cached Node/Next.js host (**Vercel**).
+1. **Web Platform (`apps/web` — Next.js 16)**: Unified Customer storefront, Merchant dashboard (`/merchant`), and Admin console (`/admin`) hosted on an edge-cached Node/Next.js host (**Vercel**).
 2. **Backend API (`apps/api` — NestJS 11 Modular Monolith)**: Serves `/api/*`, JWT RBAC, Prisma PostgreSQL queries, sliding-window rate limiting, and backend-only Google Gemini AI smart search (`POST /api/ai/smart-search`) from a region close to Indian users (**Singapore** on Render/Railway or **Mumbai `asia-south1`** on Google Cloud Run).
 3. **Managed PostgreSQL**: Hosted in **AWS Mumbai (`ap-south-1`)** via **Neon** or **Supabase** to keep relational read/write latency low and satisfy Indian data residency expectations.
-4. **Mobile Applications (`apps/mobile` & `apps/merchant-mobile` — Expo SDK 52)**: Built into signed Android App Bundles (`.aab`) / test APKs via **Expo EAS Build** and distributed separately on Google Play Store (`com.quickpick.customer` and `com.quickpick.merchant`).
+4. **Mobile Applications (`apps/mobile` & `apps/merchant-mobile` — Expo SDK 58)**: Built into signed Android App Bundles (`.aab`) / test APKs via **Expo EAS Build** and distributed separately on Google Play Store (`com.quickpick.customer` and `com.quickpick.merchant`).
 
 ```text
   [Customer Browser / Web] ──HTTPS──▶ Vercel Edge/Next.js (apps/web)
@@ -91,7 +91,7 @@ Before deploying, confirm how the six workspaces compile:
    npm --workspace=apps/api run prisma:generate
    npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
    ```
-4. **NEVER run `npm --workspace=apps/api run prisma:seed` in production.** `seed.ts` inserts demo customers, demo Bengaluru/Mumbai shops, and accounts sharing `'QuickPick@2026'`.
+4. **NEVER run `npm --workspace=apps/api run prisma:seed` in production.** `seed.ts` inserts local development customers, demo shops, and accounts sharing the default dev seed password.
 
 ### Step 2 — Provision the First Production Admin Account Safely
 Quick Pick blocks public `ADMIN` self-registration (`/api/auth/register/*` rejects non-whitelisted fields and restricts public signups to `CUSTOMER` and `MERCHANT`). Additionally, `apps/api/prisma/seed.ts` automatically aborts if `NODE_ENV=production` is set.
@@ -110,7 +110,7 @@ npm --workspace=apps/api run prisma:bootstrap-admin
 Safety guarantees built into `bootstrap-admin`:
 - Rejects `--password` / `-p` CLI arguments so passwords never leak into OS process listings (`ps`).
 - Supports masked TTY input, `--password-stdin`, `BOOTSTRAP_ADMIN_PASSWORD_FILE`, or sealed CI runtime secrets (never pass literal `BOOTSTRAP_ADMIN_PASSWORD="..."` inline in interactive shell history).
-- Enforces `>= 12`-character mixed-case + numeric + symbol complexity and rejects demo passwords/domains (`@quickpick.local`, `QuickPick@2026`).
+- Enforces `>= 12`-character mixed-case + numeric + symbol complexity and rejects demo passwords/domains (`@quickpick.local` and dev seed defaults).
 - Hashes passwords with `bcryptjs` (cost `12`) and **never** logs passwords, hashes, or DB URIs.
 - Refuses duplicate creation or overwriting if any user already exists for that email.
 

@@ -7,9 +7,9 @@ This guide prepares a crisp **3–5 minute live demonstration**, an engineering 
 ## 1. Concise 3–5 Minute Live Demo Script
 
 ### Setup Before Recording / Live Walkthrough
-1. Start local PostgreSQL (`quickpick` database seeded with 5 cities, 6 shops, 17 products).
+1. Start local PostgreSQL (`quickpick` database seeded via `prisma:seed` with 6 cities, 18 shops).
 2. Run NestJS API (`npm.cmd --workspace=apps/api run start:dev`) on `http://localhost:4000/api`.
-3. Run Next.js Web (`npm.cmd --workspace=apps/web run dev`) on `http://localhost:3000`.
+3. Run Next.js Web (`npm.cmd run dev:web`) on `http://localhost:3000`.
 4. *(Optional mobile showcase)* Start Customer Mobile (`:8081`) and Merchant Mobile (`--port 8082`) via Expo.
 
 ### Beat 1 — Search-First Customer Discovery & Gemini AI Smart Search (0:00–1:30)
@@ -29,12 +29,12 @@ This guide prepares a crisp **3–5 minute live demonstration**, an engineering 
 
 ### Beat 3 — Merchant Fulfillment & Counter Verification (2:30–3:30)
 1. Open `/merchant` (or **Quick Pick Merchant Mobile**) logged in as `baker@quickpick.local`.
-2. Show **Overview metrics** (today's sales, pending/preparing/ready counts), multi-shop switcher, **Shop Profile Edit**, and **20s foreground order queue auto-refresh**.
+2. Show **Overview metrics** (today's sales, pending/preparing/ready counts), multi-shop switcher, **Shop Profile Edit**, and live order queue auto-refresh (`5s` on Web, `6s` on Mobile).
 3. Notice that the customer's **6-digit pickup code is masked as `••••••`** in Merchant views until verified at pickup.
 4. Transition order `PENDING -> CONFIRMED -> PREPARING -> READY_FOR_PICKUP`, then enter the 6-digit code in **Pickup Verification** -> order completes to `PICKED_UP` and unmasks code.
 
 ### Beat 4 — Platform Governance & Admin Console (3:30–4:15)
-1. Open `/admin` (`admin@quickpick.local`).
+1. Open local `/admin` using your development `ADMIN` seed account (or production CLI bootstrap account offline).
 2. Show PostgreSQL aggregations (**Pay-at-Pickup Reservation Totals**, shop approval workflow, product moderation, user suspension/reactivation, and 7-day analytics).
 3. Emphasize strict RBAC: customers/merchants receive HTTP `403`, and self-service registration cannot assign `ADMIN`.
 
@@ -73,10 +73,10 @@ This guide prepares a crisp **3–5 minute live demonstration**, an engineering 
 
 ### Portfolio / Project Summary
 > **Quick Pick — AI-Assisted Neighborhood Shop Discovery & Express Pickup Platform**
-> Full-stack monorepo marketplace connecting neighborhood shoppers, local merchants, and platform admins across Web (Next.js 15) and dual Mobile apps (React Native + Expo), backed by NestJS, PostgreSQL/Prisma, and Gemini AI structured intent search.
+> Full-stack monorepo marketplace connecting neighborhood shoppers, local merchants, and platform admins across Web (Next.js 16) and dual Mobile apps (React Native + Expo SDK 58), backed by NestJS, PostgreSQL/Prisma, and Gemini AI structured intent search.
 
 ### Resume Bullet Options
-- **Architected a 6-workspace full-stack monorepo** (NestJS, PostgreSQL/Prisma, Next.js 15, and two Expo React Native apps) sharing TypeScript DTOs and order lifecycle state machines across Customer, Merchant, and Admin workflows.
+- **Architected a 6-workspace full-stack monorepo** (NestJS 11, PostgreSQL/Prisma, Next.js 16, and two Expo SDK 58 React Native apps) sharing TypeScript DTOs and order lifecycle state machines across Customer, Merchant, and Admin workflows.
 - **Built grounded Gemini AI smart search** (`@google/genai`) with strict schema validation and deterministic NLP fallback, supporting `1–10 km` Haversine radius filtering and multi-item same-shop matching over live PostgreSQL inventory.
 - **Implemented race-safe order & pickup verification workflows** inside atomic Prisma transactions with masked 6-digit OTP verification, transactional stock restoration on rejection/cancellation, and JWT + role/ownership RBAC across all API endpoints.
 - **Established automated E2E QA and security hardening** spanning 88 Jest unit/integration assertions, 6 Playwright suites across Web and Expo Web bundles, fail-fast production config guards, rate limiting, and structured JSON request logging.
