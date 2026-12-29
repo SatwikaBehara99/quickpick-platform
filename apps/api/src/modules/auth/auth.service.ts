@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import {
   AuthResponse,
   RequestOtpResponse,
@@ -22,6 +23,7 @@ import {
 } from '@quickpick/validation';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes, randomInt } from 'crypto';
+import { isSandboxAccountEmail } from '../../config/demo-sandbox.config';
 import { isDevOrTestEnv } from '../../config/security.config';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -39,6 +41,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly configService?: ConfigService,
   ) { }
 
   async registerCustomer(dto: RegisterDto): Promise<AuthResponse> {
@@ -444,6 +447,11 @@ export class AuthService {
     }
     if (existing.isActive === false) {
       throw new ForbiddenException('Your account has been suspended.');
+    }
+    if (isSandboxAccountEmail(existing.email, this.configService)) {
+      throw new ForbiddenException(
+        'Profile edits are locked on shared public sandbox accounts.',
+      );
     }
 
     const updateData: {
