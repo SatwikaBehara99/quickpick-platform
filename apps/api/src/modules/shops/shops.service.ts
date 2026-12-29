@@ -4,7 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   CitySummary,
   ProductModerationStatus,
@@ -14,6 +16,10 @@ import {
 } from '@quickpick/shared-types';
 import { isValidCoordinate } from '@quickpick/validation';
 import { calculateHaversineDistanceKm } from '../../common/utils/geo.util';
+import {
+  isSandboxMerchantEmail,
+  isSandboxShopId,
+} from '../../config/demo-sandbox.config';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateShopDto } from './dto/create-shop.dto';
 import { ListShopsQueryDto } from './dto/list-shops.query.dto';
@@ -21,7 +27,10 @@ import { UpdateShopProfileDto } from './dto/update-shop-profile.dto';
 
 @Injectable()
 export class ShopsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly configService?: ConfigService,
+  ) { }
 
   async listCities(): Promise<CitySummary[]> {
     const cities = await this.prisma.city.findMany({
@@ -188,6 +197,15 @@ export class ShopsService {
 
   async createShop(ownerId: string, dto: CreateShopDto): Promise<ShopSummary> {
     await this.assertMerchantHasApprovedShop(ownerId);
+    const owner = await this.prisma.user?.findUnique?.({
+      where: { id: ownerId },
+      select: { email: true },
+    });
+    if (isSandboxMerchantEmail(owner?.email, this.configService)) {
+      throw new ForbiddenException(
+        'Creating additional storefronts is disabled on the shared sandbox merchant account.',
+      );
+    }
     if (!isValidCoordinate(dto.latitude, dto.longitude)) {
       throw new BadRequestException('Invalid latitude or longitude.');
     }
@@ -258,12 +276,24 @@ export class ShopsService {
     await this.assertMerchantHasApprovedShop(ownerId);
     const existing = await this.prisma.shop.findUnique({
       where: { id: shopId },
+      include: { owner: { select: { email: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Shop not found.');
     }
     if (existing.ownerId !== ownerId) {
       throw new ForbiddenException('You do not own this shop.');
+    }
+    if (
+      isSandboxShopId(existing.id, this.configService) ||
+      isSandboxMerchantEmail(
+        (existing as { owner?: { email?: string } }).owner?.email,
+        this.configService,
+      )
+    ) {
+      throw new ForbiddenException(
+        'Storefront details are locked on the shared sandbox demo store.',
+      );
     }
     if (
       existing.status === ShopStatus.REJECTED ||
@@ -326,12 +356,25 @@ export class ShopsService {
   ): Promise<ShopSummary> {
     const existing = await this.prisma.shop.findUnique({
       where: { id: shopId },
+      include: { owner: { select: { email: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Shop not found.');
     }
     if (existing.ownerId !== ownerId) {
       throw new ForbiddenException('You do not own this shop.');
+    }
+    if (
+      !isOpen &&
+      (isSandboxShopId(existing.id, this.configService) ||
+        isSandboxMerchantEmail(
+          (existing as { owner?: { email?: string } }).owner?.email,
+          this.configService,
+        ))
+    ) {
+      throw new ForbiddenException(
+        'The shared sandbox demo storefront must remain open for continuous evaluation.',
+      );
     }
     if (existing.status !== ShopStatus.APPROVED) {
       throw new ForbiddenException(

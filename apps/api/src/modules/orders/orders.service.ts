@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   MerchantDashboardSummary,
   OrderItemApprovalStatus,
@@ -28,6 +29,11 @@ import {
 } from '@quickpick/validation';
 import { randomInt } from 'crypto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import {
+  isSandboxCustomerEmail,
+  isSandboxMerchantEmail,
+  isSandboxShopId,
+} from '../../config/demo-sandbox.config';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -53,6 +59,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly configService?: ConfigService,
   ) { }
 
   async createOrder(
@@ -305,15 +312,21 @@ export class OrdersService {
       metadata: { customItemsCount: customInputs.length },
     });
 
+    const maskCustomerNotes =
+      (await this.isSandboxCustomerId(customerId)) ||
+      isSandboxShopId(dto.shopId, this.configService);
+
     return this.toOrderSummary(createdOrder, {
       maskPickupCode: this.shouldMaskPickupCode(
         createdOrder.status as OrderStatus,
         UserRole.CUSTOMER,
       ),
+      maskCustomerNotes,
     });
   }
 
   async listCustomerOrders(customerId: string): Promise<OrderSummary[]> {
+    const isSandboxCust = await this.isSandboxCustomerId(customerId);
     const orders = await this.prisma.order.findMany({
       where: { customerId },
       include: {
@@ -336,6 +349,8 @@ export class OrdersService {
           o.status as OrderStatus,
           UserRole.CUSTOMER,
         ),
+        maskCustomerNotes:
+          isSandboxCust || isSandboxShopId(o.shopId, this.configService),
       }),
     );
   }
@@ -360,6 +375,15 @@ export class OrdersService {
       where.shopId = shopId;
     }
 
+    const merchantUser = await this.prisma.user?.findUnique?.({
+      where: { id: merchantId },
+      select: { email: true },
+    });
+    const isSandboxMerchant = isSandboxMerchantEmail(
+      merchantUser?.email,
+      this.configService,
+    );
+
     const orders = await this.prisma.order.findMany({
       where,
       include: {
@@ -375,6 +399,7 @@ export class OrdersService {
             name: true,
             address: true,
             pickupInstructions: true,
+            owner: { select: { email: true } },
           },
         },
         items: true,
@@ -383,14 +408,22 @@ export class OrdersService {
       take: 200,
     });
 
-    return orders.map((o) =>
-      this.toOrderSummary(o, {
+    return orders.map((o) => {
+      const maskCustomerPii =
+        isSandboxMerchant ||
+        isSandboxShopId(o.shopId, this.configService) ||
+        isSandboxMerchantEmail(
+          (o.shop as { owner?: { email?: string } })?.owner?.email,
+          this.configService,
+        );
+      return this.toOrderSummary(o, {
         maskPickupCode: this.shouldMaskPickupCode(
           o.status as OrderStatus,
           UserRole.MERCHANT,
         ),
-      }),
-    );
+        maskCustomerPii,
+      });
+    });
   }
 
   async getMerchantSummary(
@@ -553,6 +586,7 @@ export class OrdersService {
             name: true,
             address: true,
             pickupInstructions: true,
+            owner: { select: { email: true } },
           },
         },
         items: true,
@@ -581,8 +615,25 @@ export class OrdersService {
       order.status as OrderStatus,
       actorRole,
     );
+    const maskCustomerPii =
+      actorRole === UserRole.MERCHANT &&
+      (isSandboxMerchantEmail(user.email, this.configService) ||
+        isSandboxShopId(order.shopId, this.configService) ||
+        isSandboxMerchantEmail(
+          (order.shop as { owner?: { email?: string } })?.owner?.email,
+          this.configService,
+        ));
 
-    return this.toOrderSummary(order, { maskPickupCode });
+    const maskCustomerNotes =
+      maskCustomerPii ||
+      isSandboxCustomerEmail(user.email, this.configService) ||
+      (await this.isSandboxCustomerId(order.customerId));
+
+    return this.toOrderSummary(order, {
+      maskPickupCode,
+      maskCustomerPii,
+      maskCustomerNotes,
+    });
   }
 
   async updateOrderStatus(
@@ -715,6 +766,7 @@ export class OrdersService {
               name: true,
               address: true,
               pickupInstructions: true,
+              owner: { select: { email: true } },
             },
           },
           items: true,
@@ -727,6 +779,13 @@ export class OrdersService {
 
       return refreshed;
     });
+
+    const maskCustomerPii =
+      isSandboxShopId(updated.shopId, this.configService) ||
+      isSandboxMerchantEmail(
+        (updated.shop as { owner?: { email?: string } })?.owner?.email,
+        this.configService,
+      );
 
     const shopName = updated.shop?.name ?? 'Shop';
     const rejectionReason = (updated as { rejectionReason?: string | null })
@@ -776,6 +835,7 @@ export class OrdersService {
         updated.status as OrderStatus,
         UserRole.MERCHANT,
       ),
+      maskCustomerPii,
     });
   }
 
@@ -864,11 +924,16 @@ export class OrdersService {
       summary: `Simulated UPI payment ${dto.outcome} on ${updated.orderNumber} (${updated.paymentStatus})`,
     });
 
+    const maskCustomerNotes =
+      (await this.isSandboxCustomerId(customerId)) ||
+      isSandboxShopId(updated.shopId, this.configService);
+
     return this.toOrderSummary(updated, {
       maskPickupCode: this.shouldMaskPickupCode(
         updated.status as OrderStatus,
         UserRole.CUSTOMER,
       ),
+      maskCustomerNotes,
     });
   }
 
@@ -968,12 +1033,32 @@ export class OrdersService {
       summary: `Customer cancelled order ${cancelled.orderNumber}`,
     });
 
+    const maskCustomerNotes =
+      (await this.isSandboxCustomerId(customerId)) ||
+      isSandboxShopId(cancelled.shopId, this.configService);
+
     return this.toOrderSummary(cancelled, {
       maskPickupCode: this.shouldMaskPickupCode(
         cancelled.status as OrderStatus,
         UserRole.CUSTOMER,
       ),
+      maskCustomerNotes,
     });
+  }
+
+  private async isSandboxCustomerId(customerId: string): Promise<boolean> {
+    const customerUser = await this.prisma.user?.findUnique?.({
+      where: { id: customerId },
+      select: { email: true },
+    });
+    return isSandboxCustomerEmail(customerUser?.email, this.configService);
+  }
+
+  private redactSandboxFreeText(text?: string | null): string | null {
+    if (!text) return null;
+    return text
+      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted]')
+      .replace(/\+?\d[\d\s-]{6,}\d/g, '[redacted]');
   }
 
   /**
@@ -1194,15 +1279,25 @@ export class OrdersService {
         merchantNote?: string | null;
       }>;
     },
-    options?: { maskPickupCode?: boolean },
+    options?: {
+      maskPickupCode?: boolean;
+      maskCustomerPii?: boolean;
+      maskCustomerNotes?: boolean;
+    },
   ): OrderSummary {
+    const redactCustomer = Boolean(options?.maskCustomerPii);
+    const redactNotes = Boolean(
+      options?.maskCustomerPii || options?.maskCustomerNotes,
+    );
     return {
       id: order.id,
       orderNumber: order.orderNumber,
       customerId: order.customerId,
-      customerName: order.customer?.fullName,
-      customerEmail: order.customer?.email,
-      customerPhone: order.customer?.phone ?? null,
+      customerName: redactCustomer
+        ? `Evaluator #${order.customerId.slice(-4)}`
+        : order.customer?.fullName,
+      customerEmail: redactCustomer ? undefined : order.customer?.email,
+      customerPhone: redactCustomer ? null : (order.customer?.phone ?? null),
       shopId: order.shopId,
       shopName: order.shop?.name,
       shopAddress: order.shop?.address,
@@ -1231,7 +1326,11 @@ export class OrdersService {
       paymentReference: order.paymentReference ?? null,
       paymentSimulatedNotice: order.paymentSimulatedNotice ?? null,
       totalMinor: order.totalMinor,
-      notes: order.notes,
+      notes: redactNotes
+        ? order.notes
+          ? '[Hidden on shared sandbox]'
+          : null
+        : order.notes,
       rejectionReason: order.rejectionReason ?? null,
       createdAt: order.createdAt.toISOString(),
       items: order.items.map((item) => ({
@@ -1242,7 +1341,9 @@ export class OrdersService {
         unitPriceMinor: item.unitPriceMinor,
         quantity: item.quantity,
         itemKind: (item.itemKind as OrderItemKind | undefined) ?? OrderItemKind.CATALOG,
-        customText: item.customText ?? null,
+        customText: redactNotes
+          ? this.redactSandboxFreeText(item.customText)
+          : (item.customText ?? null),
         requestedQuantityText: item.requestedQuantityText ?? null,
         approvalStatus:
           (item.approvalStatus as OrderItemApprovalStatus | undefined) ??

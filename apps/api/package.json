@@ -15,6 +15,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
     "prisma:init-demo": "tsx prisma/init-demo.ts",
+    "prisma:init-sandbox": "tsx prisma/init-sandbox.ts",
     "prisma:bootstrap-admin": "tsx prisma/bootstrap-admin.ts",
     "prisma:studio": "prisma studio",
     "test": "jest --runInBand"

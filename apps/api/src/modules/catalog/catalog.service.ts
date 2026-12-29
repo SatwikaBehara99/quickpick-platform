@@ -3,7 +3,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   CatalogSuggestionItem,
   ProductModerationStatus,
@@ -16,6 +18,12 @@ import {
   parseSingleShoppingListLine,
 } from '@quickpick/validation';
 import { calculateHaversineDistanceKm } from '../../common/utils/geo.util';
+import {
+  isSandboxMerchantEmail,
+  isSandboxShopId,
+  SANDBOX_CORE_PRODUCT_IDS,
+  SANDBOX_MAX_PRODUCTS,
+} from '../../config/demo-sandbox.config';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { ListProductsQueryDto } from './dto/list-products.query.dto';
@@ -74,7 +82,10 @@ function hasSuggestionWordMatch(haystack: string, rawToken: string): boolean {
 
 @Injectable()
 export class CatalogService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly configService?: ConfigService,
+  ) { }
 
   async listShopProducts(
     shopId: string,
@@ -278,11 +289,11 @@ export class CatalogService {
         Number.isFinite(params.lng);
       const distanceKm = hasCoords
         ? calculateHaversineDistanceKm(
-            params.lat as number,
-            params.lng as number,
-            row.shop.latitude,
-            row.shop.longitude,
-          )
+          params.lat as number,
+          params.lng as number,
+          row.shop.latitude,
+          row.shop.longitude,
+        )
         : undefined;
 
       if (
@@ -332,7 +343,10 @@ export class CatalogService {
     dto: CreateProductDto,
   ): Promise<ProductSummary> {
     await this.assertMerchantHasApprovedShop(ownerId);
-    const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
+    const shop = await this.prisma.shop.findUnique({
+      where: { id: shopId },
+      include: { owner: { select: { email: true } } },
+    });
     if (!shop) {
       throw new NotFoundException('Shop not found.');
     }
@@ -346,6 +360,21 @@ export class CatalogService {
       throw new ForbiddenException(
         'Cannot add products to a rejected or suspended shop.',
       );
+    }
+    if (
+      isSandboxShopId(shop.id, this.configService) ||
+      isSandboxMerchantEmail(
+        (shop as { owner?: { email?: string } }).owner?.email,
+        this.configService,
+      )
+    ) {
+      const currentCount =
+        (await this.prisma.product?.count?.({ where: { shopId } })) ?? 0;
+      if (currentCount >= SANDBOX_MAX_PRODUCTS) {
+        throw new ForbiddenException(
+          `Sandbox storefront allows at most ${SANDBOX_MAX_PRODUCTS} products.`,
+        );
+      }
     }
 
     const created = await this.prisma.product.create({
@@ -375,7 +404,16 @@ export class CatalogService {
     await this.assertMerchantHasApprovedShop(ownerId);
     const existing = await this.prisma.product.findUnique({
       where: { id: productId },
-      include: { shop: { select: { ownerId: true, status: true } } },
+      include: {
+        shop: {
+          select: {
+            id: true,
+            ownerId: true,
+            status: true,
+            owner: { select: { email: true } },
+          },
+        },
+      },
     });
     if (!existing) {
       throw new NotFoundException('Product not found.');
@@ -392,8 +430,33 @@ export class CatalogService {
       );
     }
     if (
+      (isSandboxShopId(existing.shopId, this.configService) ||
+        isSandboxMerchantEmail(
+          (existing.shop as { owner?: { email?: string } }).owner?.email,
+          this.configService,
+        )) &&
+      SANDBOX_CORE_PRODUCT_IDS.has(existing.id)
+    ) {
+      const lowersStockTooMuch =
+        dto.stockCount !== undefined && dto.stockCount < 10;
+      const mutatesProtectedMeta =
+        dto.name !== undefined ||
+        dto.category !== undefined ||
+        dto.description !== undefined ||
+        dto.priceMinor !== undefined ||
+        dto.unitLabel !== undefined ||
+        dto.badge !== undefined ||
+        dto.imageUrl !== undefined ||
+        dto.isAvailable === false;
+      if (mutatesProtectedMeta || lowersStockTooMuch) {
+        throw new ForbiddenException(
+          'Core sandbox storefront products cannot be disabled, modified, repriced, or depleted below 10 units. Add a new demo product to test catalog editing.',
+        );
+      }
+    }
+    if (
       (existing as { moderationStatus?: ProductModerationStatus }).moderationStatus ===
-        ProductModerationStatus.REJECTED &&
+      ProductModerationStatus.REJECTED &&
       dto.isAvailable === true
     ) {
       throw new ForbiddenException(
