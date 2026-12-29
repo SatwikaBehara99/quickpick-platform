@@ -12,32 +12,56 @@ QuickPick eliminates uncertain storefront visits and delivery commissions by let
 
 ---
 
-## Demo Access & Evaluation
+## Live Demo Access
 
-> **Sandbox Activation Notice:** Dedicated sandbox backend guardrails and seeding tooling have been implemented on the development branch and are awaiting production deployment and provisioning approval. **Live sandbox credentials are withheld until the updated backend is deployed and provisioned** so public visitors cannot mutate flagship stores or expose evaluator data.
+### Customer Demo
+- **Website:** https://quickpick-platform.vercel.app
+- Click **Register** on the Customer storefront to create your own customer account and explore live shops, smart search, checkout, and pickup OTP tracking.
 
-### Evaluator Credentials (Sandbox Target)
+### Merchant Demo
+- **Portal:** https://quickpick-platform.vercel.app/merchant
+- **Login Email:** `navyasri@gmail.com`
+- **Password:** `Navya@1516`
+- Sign in to manage storefront status, catalog items, incoming pre-orders, and counter OTP pickup verification.
 
-| Role | Target Storefront | Login Email | Password Status | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| **Customer Demo** | All Approved Shops (`QuickPick Sandbox Store` in Vizianagaram) | `demo.customer@quickpick.local` *(or self-register via **Register**)* | `<PENDING_SANDBOX_PROVISIONING>` | Self-registration on live Customer Web/Android works immediately with any test email |
-| **Merchant Demo** | `QuickPick Sandbox Store` (`shop-quickpick-sandbox`) | `demo.merchant@quickpick.local` | `<PENDING_SANDBOX_PROVISIONING>` | Works identically on Merchant Web (`/merchant`) and Merchant Android APK |
-| **Administrator** | Platform Governance Console (`/admin`) | *Restricted* | *Not publicly provided* | Admin accounts require offline CLI provisioning (`prisma:bootstrap-admin`) and `ADMIN` RBAC |
+### Admin Demo
+- **Portal:** https://quickpick-platform.vercel.app/admin
 
-### End-to-End Customer-to-Merchant Walkthrough
+### Android App Downloads
 
-Once sandbox credentials are active (or when running locally with `prisma:init-sandbox` / `prisma:seed`), evaluators can verify cross-client synchronization across Web and Android in under two minutes:
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>Customer Android App</h4>
+      <p>Browse nearby stores, search inventory with AI, reserve items for pickup, and track your 6-digit pickup OTP.</p>
+      <ul>
+        <li><strong>Package:</strong> <code>com.quickpick.customer</code></li>
+        <li><strong>Version:</strong> <code>0.1.0</code></li>
+        <li><strong>Build:</strong> <code>3</code></li>
+      </ul>
+      <p><a href="https://expo.dev/artifacts/eas/g3SuCZdwWTvMgDo1n_CAX-INrxWDvrK22C5Eb8_PzAk.apk"><strong>Download Customer APK</strong></a></p>
+      <p><code>https://expo.dev/artifacts/eas/g3SuCZdwWTvMgDo1n_CAX-INrxWDvrK22C5Eb8_PzAk.apk</code></p>
+    </td>
+    <td width="50%" valign="top">
+      <h4>Merchant Android App</h4>
+      <p>Manage incoming pickup orders, update preparation status, add products, and verify customer 6-digit OTPs at the counter.</p>
+      <ul>
+        <li><strong>Package:</strong> <code>com.quickpick.merchant</code></li>
+        <li><strong>Version:</strong> <code>0.1.0</code></li>
+        <li><strong>Build:</strong> <code>3</code></li>
+      </ul>
+      <p><a href="https://expo.dev/artifacts/eas/FrWHKcxEsrb9Z-jAwwQ8T2eHO8Me9cPN0YmzuTYUaNI.apk"><strong>Download Merchant APK</strong></a></p>
+      <p><code>https://expo.dev/artifacts/eas/FrWHKcxEsrb9Z-jAwwQ8T2eHO8Me9cPN0YmzuTYUaNI.apk</code></p>
+    </td>
+  </tr>
+</table>
 
-1. **Place Order (Customer Web or Customer Android APK):** Sign in as a Customer, open **QuickPick Sandbox Store** (`Vizianagaram`), add stocked items to the cart, select a pickup window and `Cash at Shop` (or `UPI Demo`), and submit the pre-order.
-2. **Receive & Accept (Merchant Web `/merchant` or Merchant Android APK):** Sign in with the Merchant Sandbox account; incoming `PENDING` orders auto-sync every `5s` (Web) or `6s` (Android). Click **Accept Order** (`CONFIRMED`) — the backend generates a 6-digit `pickupCode` visible only to the Customer while masked as `••••••` to the Merchant.
-3. **Prepare & Mark Ready:** Transition the order to **Preparing** (`PREPARING`) and then **Mark Ready for Pickup** (`READY_FOR_PICKUP`).
-4. **Counter OTP Verification:** Read the 6-digit pickup OTP from Customer **My Orders / Order Detail**, enter it in the Merchant **Pickup Verification** screen (`POST /api/orders/merchant/verify-pickup`), and observe both clients transition to **Picked Up** (`PICKED_UP`).
+### End-to-End Customer-to-Merchant Order Workflow
 
-### Sandbox Security & Privacy Guardrails
-
-- **Cross-Merchant Isolation:** JWT and ownership checks restrict the sandbox merchant strictly to `shop-quickpick-sandbox`; other stores, products, and orders return HTTP `403`.
-- **Evaluator PII Redaction:** Merchant order endpoints strip customer `email` and `phone` and generalize names (`Evaluator #<suffix>`) on sandbox storefronts so evaluators never see another visitor's contact information.
-- **Storefront Tamper Protection:** Sandbox guardrails keep `shop-quickpick-sandbox` open, protect core pre-seeded catalog SKUs, and lock shared profile edits while preserving product creation and complete order/OTP fulfillment.
+1. **Place Order (Customer Web or Customer Android):** Open a live shop, add stocked items to the cart, choose a pickup window and `Cash at Shop` (or `UPI Demo`), and submit the pre-order.
+2. **Receive & Accept (Merchant Web or Merchant Android):** Incoming `PENDING` orders auto-sync every `5s` (Web) or `6s` (Android). Accept the order (`CONFIRMED`) — the backend generates a 6-digit `pickupCode` visible to the Customer and masked (`••••••`) on Merchant views.
+3. **Prepare & Mark Ready:** Transition the order through **Preparing** (`PREPARING`) and **Mark Ready for Pickup** (`READY_FOR_PICKUP`).
+4. **Counter OTP Verification:** Enter the customer's 6-digit pickup OTP in the Merchant **Verify** screen (`POST /api/orders/merchant/verify-pickup`) to complete handoff (`PICKED_UP`).
 
 ---
 
@@ -49,7 +73,7 @@ All web portals and both Android applications connect to the **single shared Nes
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Web** | **Customer Website** | `/`, `/customer`, `/customer/shops/[id]`, `/customer/orders` | Next.js Web (`v0.1.0`) | Next.js 16, React 19, Tailwind CSS | Search-first AI storefront discovery, `1–10 km` radius filtering, shopping list, cart, pickup scheduling, and live 6-digit OTP pass | [Open Customer Web](https://quickpick-platform.vercel.app) |
 | **Web** | **Merchant Web Dashboard** | `/merchant`, `/merchant/profile` | Next.js Web (`v0.1.0`) | Next.js 16, React 19, Tailwind CSS | Browser fulfillment portal with `5s` order auto-refresh, product/category CRUD, store open/closed control, and inline counter OTP verification | [Open Merchant Web](https://quickpick-platform.vercel.app/merchant) |
-| **Web** | **Admin Portal** | `/admin` | Next.js Web (`v0.1.0`) | Next.js 16, React 19, Tailwind CSS | Restricted platform governance console for shop approvals/suspensions, catalog moderation, user management, support tickets, and audit logs | [Open Admin Console](https://quickpick-platform.vercel.app/admin) |
+| **Web** | **Admin Portal** | `/admin` | Next.js Web (`v0.1.0`) | Next.js 16, React 19, Tailwind CSS | Platform governance console for shop approvals/suspensions, catalog moderation, user management, support tickets, and audit logs | [Open Admin Console](https://quickpick-platform.vercel.app/admin) |
 | **Android** | **Customer Android Application** | `com.quickpick.customer` | `v0.1.0` (`versionCode: 3`, EAS `d40936e0`) | React Native 0.88, Expo SDK 58, Expo Router | Standalone shopper app featuring `expo-location` GPS discovery, persistent per-account cart, order tracking (`15s` detail polling), and pickup OTP display | [Download Customer APK](https://expo.dev/artifacts/eas/g3SuCZdwWTvMgDo1n_CAX-INrxWDvrK22C5Eb8_PzAk.apk) |
 | **Android** | **Merchant Android Application** | `com.quickpick.merchant` | `v0.1.0` (`versionCode: 3`, EAS `2aa293eb`) | React Native 0.88, Expo SDK 58, Expo Router | Standalone partner operations app with `6s` queue sync, multi-shop switching, product/stock modal CRUD, order status actions, and dedicated Verify OTP tab | [Download Merchant APK](https://expo.dev/artifacts/eas/FrWHKcxEsrb9Z-jAwwQ8T2eHO8Me9cPN0YmzuTYUaNI.apk) |
 | **Backend** | **Shared Backend REST API** | `/api/*` | NestJS 11 (`v0.1.0`) | NestJS 11, Prisma 6, PostgreSQL (Neon), `@google/genai` | Single shared backend serving Customer Web, Merchant Web, Admin Web, Customer Android, and Merchant Android with RBAC, atomic transactions, and Gemini intent parsing | [Check API Health](https://quickpick-platform.onrender.com/api/health) |
